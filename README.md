@@ -106,4 +106,4 @@ npm run build
 ## Deployment Notes
 
 - The three trained `.pkl` artifacts inside `backend/` are intentionally tracked in Git so hosts like **Render** can load them automatically on startup.
-- For production static hosting of `frontend/dist`, set `VITE_API_BASE_URL` to your deployed FastAPI backend URL.
+- For production static hosting of `frontend/dist`, set `VITE_API_URL` to your deployed FastAPI backend URL (defaults to `https://instapulse-ai.onrender.com`).
