@@ -582,11 +582,14 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
             media_type=payload.media_type,
             target_keywords=keywords,
             gemini_api_key=resolved_gemini_key,
+            day_of_week=payload.day_of_week,
+            post_hour=payload.post_hour,
         )
     except Exception as exc:
+        print(f"DEBUG /api/simulate-and-optimize error: {exc}", flush=True)
         raise HTTPException(
-            status_code=502,
-            detail=f"Google Gemini optimization failed: {exc}",
+            status_code=503,
+            detail="Caption optimization is temporarily busy right now. Please try again in a moment.",
         ) from exc
 
     after = predict_post_performance(

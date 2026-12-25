@@ -15,50 +15,58 @@ import {
   Heart,
   Trophy,
   Flame,
-  Cpu,
+  Sparkles,
   ChevronDown,
   ChevronUp,
+  Clock,
 } from 'lucide-react'
 
 const FORMAT_COLORS = {
   Reel: '#E1306C',
-  Carousel: '#833AB4',
+  Carousel: '#A855F7',
   Image: '#F77737',
 }
 
 function getHeatmapColor(value, minVal, maxVal, count) {
   if (!count || count <= 0) {
-    return '#1C1C1E'
+    return 'rgba(255, 255, 255, 0.03)'
   }
   const range = Math.max(maxVal - minVal, 1)
   const norm = Math.max(0, Math.min(1, (value - minVal) / range))
-  if (norm < 0.25) return 'rgba(0, 149, 246, 0.34)'
-  if (norm < 0.5) return 'rgba(131, 58, 180, 0.62)'
-  if (norm < 0.75) return 'rgba(225, 48, 108, 0.82)'
-  return '#F77737'
+  if (norm < 0.25) return 'rgba(56, 189, 248, 0.28)'
+  if (norm < 0.5) return 'rgba(168, 85, 247, 0.48)'
+  if (norm < 0.75) return 'rgba(225, 48, 108, 0.72)'
+  return 'rgba(251, 146, 60, 0.92)'
+}
+
+function cleanDriverLabel(label) {
+  return String(label || '')
+    .replace(/^Bucket:\s*/i, 'Tier: ')
+    .replace(/^Post Datetime\s*/i, 'Time Slot ')
+    .replace(/^Post Date\s*/i, 'Date ')
+    .replace(/Account Id/i, 'Account Profile')
 }
 
 function CustomBarTooltip({ active, payload }) {
   if (!active || !payload?.length) return null
   const row = payload[0].payload
   return (
-    <div className="ig-card-elevated px-3.5 py-2.5 text-xs border border-[#363636]">
-      <div className="font-bold text-[#F5F5F5] mb-1">{row.label}</div>
-      <div className="text-[#A8A8A8]">
-        Avg Reach:{' '}
-        <span className="font-semibold text-[#F5F5F5]">{row.avg_reach.toLocaleString()}</span>
+    <div className="studio-card-elevated px-3.5 py-2.5 text-xs">
+      <div className="font-bold text-white mb-1">{row.label}</div>
+      <div className="text-zinc-300">
+        Avg Reach: <span className="font-semibold text-white">{row.avg_reach.toLocaleString()}</span>
       </div>
-      <div className="text-[#A8A8A8]">
-        Avg Likes: <span className="text-[#F5F5F5]">{row.avg_likes.toLocaleString()}</span> ·
-        Saves: <span className="text-[#F5F5F5]">{row.avg_saves.toLocaleString()}</span>
+      <div className="text-zinc-400">
+        Avg Likes: <span className="text-zinc-200">{row.avg_likes.toLocaleString()}</span> · Saves:{' '}
+        <span className="text-zinc-200">{row.avg_saves.toLocaleString()}</span>
       </div>
-      <div className="text-[#737373] mt-0.5">{row.post_count} posts analyzed</div>
+      <div className="text-zinc-500 mt-0.5">{row.post_count} posts analyzed</div>
     </div>
   )
 }
 
 export default function AnalyticsView({ analytics }) {
-  const [featureMode, setFeatureMode] = useState('actionable')
+  const [driverMode, setDriverMode] = useState('content')
   const [hoveredCell, setHoveredCell] = useState(null)
   const [showPosts, setShowPosts] = useState(false)
 
@@ -67,11 +75,9 @@ export default function AnalyticsView({ analytics }) {
     format_breakdown: formatBreakdown,
     heatmap,
     audience_active_hours: activeHours = [],
-    shap_method: shapMethod = 'shap.TreeExplainer',
-    feature_importances_actionable: impActionable,
-    feature_importances_raw: impRaw,
+    feature_importances_actionable: impActionable = [],
     gain_importances_actionable: gainActionable = [],
-    recent_posts: recentPosts,
+    recent_posts: recentPosts = [],
   } = analytics
 
   const cellMap = useMemo(() => {
@@ -82,312 +88,296 @@ export default function AnalyticsView({ analytics }) {
     return map
   }, [heatmap])
 
-  const activeImportances =
-    featureMode === 'actionable'
-      ? impActionable
-      : featureMode === 'raw'
-      ? impRaw
-      : gainActionable
-  const maxImportance = useMemo(
-    () => Math.max(...activeImportances.map((f) => f.importance), 0.000001),
-    [activeImportances]
+  // Prefer non-zero content impact weights so creators always see meaningful drivers.
+  const actionableSum = impActionable.reduce((acc, item) => acc + (item.importance || 0), 0)
+  const contentDrivers = actionableSum > 0 ? impActionable : gainActionable
+  const activeDrivers = driverMode === 'content' ? contentDrivers : gainActionable
+  const maxDriver = useMemo(
+    () => Math.max(...activeDrivers.map((f) => f.importance), 0.000001),
+    [activeDrivers]
   )
 
   const kpiCards = [
     {
       label: 'Posts Analyzed',
       value: kpis.posts_analyzed.toLocaleString(),
-      sub: 'Persisted in SQLite',
+      sub: 'Synced from your account',
       icon: Layers,
-      iconColor: 'text-[#0095F6]',
+      iconClass: 'text-sky-400',
+      glow: 'from-sky-500/15 to-transparent',
     },
     {
       label: 'Avg Reach / Post',
       value: kpis.avg_reach.toLocaleString(),
       sub: 'Across all formats',
       icon: Eye,
-      iconColor: 'text-[#E1306C]',
+      iconClass: 'text-pink-400',
+      glow: 'from-pink-500/15 to-transparent',
     },
     {
       label: 'Avg Engagement Rate',
       value: `${kpis.avg_engagement_rate.toFixed(2)}%`,
-      sub: '(Likes + Comments + Saves) / Followers',
+      sub: 'Likes, comments, saves & shares',
       icon: Heart,
-      iconColor: 'text-[#833AB4]',
+      iconClass: 'text-violet-400',
+      glow: 'from-violet-500/15 to-transparent',
     },
     {
       label: 'Top Performing Format',
       value: kpis.top_format,
       sub: 'Highest average reach',
       icon: Trophy,
-      iconColor: 'text-[#F77737]',
+      iconClass: 'text-amber-400',
+      glow: 'from-amber-500/15 to-transparent',
     },
   ]
 
   return (
-    <div className="space-y-5">
-      {/* KPI Row */}
+    <div className="space-y-5 animate-fade-up">
+      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {kpiCards.map((card) => {
           const Icon = card.icon
           return (
             <div
               key={card.label}
-              className="ig-card p-5 hover:border-[#363636] transition-colors"
+              className="studio-card p-5 relative overflow-hidden hover:-translate-y-0.5"
             >
-              <div className="flex items-start justify-between mb-3">
-                <span className="text-xs font-medium text-[#A8A8A8]">{card.label}</span>
-                <div className="p-2 rounded-xl bg-[#1C1C1E] border border-[#363636]">
-                  <Icon className={`w-4 h-4 ${card.iconColor}`} />
+              <div className={`pointer-events-none absolute -top-12 -right-12 w-32 h-32 rounded-full bg-gradient-to-br ${card.glow} blur-2xl`} />
+              <div className="flex items-start justify-between mb-3 relative">
+                <span className="text-xs font-medium text-zinc-400">{card.label}</span>
+                <div className="p-2 rounded-xl bg-white/[0.05] border border-white/[0.08]">
+                  <Icon className={`w-4 h-4 ${card.iconClass}`} />
                 </div>
               </div>
-              <div className="text-2xl font-extrabold tracking-tight text-[#F5F5F5]">
+              <div className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white relative">
                 {card.value}
               </div>
-              <div className="text-[11px] text-[#737373] mt-1">{card.sub}</div>
+              <div className="text-[11px] text-zinc-500 mt-1 relative">{card.sub}</div>
             </div>
           )
         })}
       </div>
 
-      {/* Main Charts Grid */}
+      {/* Format Breakdown & Audience Activity Heatmap */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Format Breakdown Bar Chart */}
-        <div className="xl:col-span-5 ig-card p-6 flex flex-col">
+        <div className="xl:col-span-5 studio-card p-6 flex flex-col">
           <div className="flex items-center justify-between mb-5">
             <div>
-              <h2 className="text-base font-bold text-[#F5F5F5]">Reach by Format</h2>
-              <p className="text-xs text-[#A8A8A8] mt-0.5">Average post reach per media type</p>
-            </div>
-            <div className="flex items-center gap-2 text-[10px] text-[#737373]">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#E1306C]" /> Reel
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#833AB4]" /> Carousel
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#F77737]" /> Image
-              </span>
+              <h2 className="font-display text-base font-bold text-white">Reach by Format</h2>
+              <p className="text-xs text-zinc-400 mt-0.5">Average reach across Reels, Carousels &amp; Images</p>
             </div>
           </div>
 
-          <div className="h-[290px] w-full flex-1">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={formatBreakdown} margin={{ top: 10, right: 12, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: '#A8A8A8', fontSize: 12, fontWeight: 500 }}
-                />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: '#737373', fontSize: 11 }}
-                  tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v)}
-                />
-                <Tooltip content={<CustomBarTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
-                <Bar dataKey="avg_reach" radius={[10, 10, 0, 0]} maxBarSize={76}>
-                  {formatBreakdown.map((entry) => (
-                    <Cell
-                      key={entry.media_type}
-                      fill={FORMAT_COLORS[entry.label] || '#E1306C'}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {formatBreakdown.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center text-xs text-zinc-500 min-h-[260px]">
+              Publish a few posts to unlock format comparisons.
+            </div>
+          ) : (
+            <div className="h-[290px] w-full flex-1">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={formatBreakdown} margin={{ top: 10, right: 12, left: 0, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#A1A1AA', fontSize: 12, fontWeight: 500 }}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#71717A', fontSize: 11 }}
+                    tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v)}
+                  />
+                  <Tooltip content={<CustomBarTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
+                  <Bar dataKey="avg_reach" radius={[12, 12, 0, 0]} maxBarSize={76}>
+                    {formatBreakdown.map((entry) => (
+                      <Cell
+                        key={entry.media_type}
+                        fill={FORMAT_COLORS[entry.label] || '#E1306C'}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
-        {/* Custom Interactive Day x Hour Heatmap Grid */}
-        <div className="xl:col-span-7 ig-card p-6 flex flex-col">
+        {/* Audience Activity & Best Time to Post Heatmap */}
+        <div className="xl:col-span-7 studio-card p-6 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
             <div>
-              <h2 className="text-base font-bold text-[#F5F5F5] flex items-center gap-2">
-                <Flame className="w-4 h-4 text-[#F77737]" />
-                Audience Engagement Heatmap
+              <h2 className="font-display text-base font-bold text-white flex items-center gap-2">
+                <Flame className="w-4 h-4 text-amber-400" />
+                Audience Activity &amp; Best Time to Post
               </h2>
-              <p className="text-xs text-[#A8A8A8] mt-0.5">
-                Day of week × Post hour (24-hr) average reach
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Average reach by day and posting hour
               </p>
             </div>
 
-            <div className="flex items-center gap-1.5 text-[10px] text-[#737373]">
+            <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
               <span>Low</span>
-              <span className="w-3.5 h-3.5 rounded-sm bg-[#0095F6]/35" />
-              <span className="w-3.5 h-3.5 rounded-sm bg-[#833AB4]/65" />
-              <span className="w-3.5 h-3.5 rounded-sm bg-[#E1306C]/85" />
-              <span className="w-3.5 h-3.5 rounded-sm bg-[#F77737]" />
+              <span className="w-3.5 h-3.5 rounded-sm bg-sky-400/30" />
+              <span className="w-3.5 h-3.5 rounded-sm bg-violet-500/50" />
+              <span className="w-3.5 h-3.5 rounded-sm bg-pink-600/75" />
+              <span className="w-3.5 h-3.5 rounded-sm bg-amber-400/90" />
               <span>Peak</span>
             </div>
           </div>
 
-          <div className="overflow-x-auto pb-2">
-            <div className="min-w-[520px]">
-              {/* Hour header row */}
-              <div
-                className="grid gap-1.5 mb-1.5"
-                style={{ gridTemplateColumns: `56px repeat(${heatmap.hours.length}, minmax(0, 1fr))` }}
-              >
-                <div />
-                {heatmap.hours.map((hr) => (
-                  <div key={hr} className="text-center text-[10px] font-mono text-[#737373]">
-                    {String(hr).padStart(2, '0')}h
-                  </div>
-                ))}
-              </div>
+          {heatmap.hours.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center text-xs text-zinc-500 min-h-[240px]">
+              Post timing trends will appear here once more posts are synced.
+            </div>
+          ) : (
+            <div className="overflow-x-auto pb-2">
+              <div className="min-w-[520px]">
+                <div
+                  className="grid gap-1.5 mb-1.5"
+                  style={{ gridTemplateColumns: `52px repeat(${heatmap.hours.length}, minmax(0, 1fr))` }}
+                >
+                  <div />
+                  {heatmap.hours.map((hr) => (
+                    <div key={hr} className="text-center text-[10px] text-zinc-500">
+                      {String(hr).padStart(2, '0')}h
+                    </div>
+                  ))}
+                </div>
 
-              {/* Day rows */}
-              <div className="space-y-1.5">
-                {heatmap.days.map((day) => (
-                  <div
-                    key={day}
-                    className="grid gap-1.5 items-center"
-                    style={{ gridTemplateColumns: `56px repeat(${heatmap.hours.length}, minmax(0, 1fr))` }}
-                  >
-                    <div className="text-[11px] font-medium text-[#A8A8A8] pr-1">{day.slice(0, 3)}</div>
-                    {heatmap.hours.map((hr) => {
-                      const cell = cellMap.get(`${day}-${hr}`) || {
-                        day,
-                        hour: hr,
-                        avg_reach: 0,
-                        post_count: 0,
-                      }
-                      const bg = getHeatmapColor(
-                        cell.avg_reach,
-                        heatmap.min_reach,
-                        heatmap.max_reach,
-                        cell.post_count
-                      )
-                      const isHovered =
-                        hoveredCell?.day === day && hoveredCell?.hour === hr
-                      return (
-                        <button
-                          key={`${day}-${hr}`}
-                          type="button"
-                          onMouseEnter={() => setHoveredCell(cell)}
-                          onMouseLeave={() => setHoveredCell(null)}
-                          style={{ backgroundColor: bg }}
-                          className={`h-8 rounded-md transition-all cursor-default border ${
-                            isHovered
-                              ? 'border-[#F5F5F5] scale-110 z-10'
-                              : 'border-[#262626]'
-                          }`}
-                          aria-label={`${day} ${hr}:00 avg reach ${cell.avg_reach}`}
-                        />
-                      )
-                    })}
-                  </div>
-                ))}
+                <div className="space-y-1.5">
+                  {heatmap.days.map((day) => (
+                    <div
+                      key={day}
+                      className="grid gap-1.5 items-center"
+                      style={{ gridTemplateColumns: `52px repeat(${heatmap.hours.length}, minmax(0, 1fr))` }}
+                    >
+                      <div className="text-[11px] font-medium text-zinc-400">{day.slice(0, 3)}</div>
+                      {heatmap.hours.map((hr) => {
+                        const cell = cellMap.get(`${day}-${hr}`) || {
+                          day,
+                          hour: hr,
+                          avg_reach: 0,
+                          post_count: 0,
+                        }
+                        const bg = getHeatmapColor(
+                          cell.avg_reach,
+                          heatmap.min_reach,
+                          heatmap.max_reach,
+                          cell.post_count
+                        )
+                        const isHovered =
+                          hoveredCell?.day === day && hoveredCell?.hour === hr
+                        return (
+                          <button
+                            key={`${day}-${hr}`}
+                            type="button"
+                            onMouseEnter={() => setHoveredCell(cell)}
+                            onMouseLeave={() => setHoveredCell(null)}
+                            style={{ backgroundColor: bg }}
+                            className={`h-8 rounded-md transition-all cursor-default border ${
+                              isHovered
+                                ? 'border-white scale-110 z-10 shadow-lg'
+                                : 'border-white/[0.04]'
+                            }`}
+                            aria-label={`${day} ${hr}:00 avg reach ${cell.avg_reach}`}
+                          />
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Interactive Hover Readout */}
-          <div className="mt-4 pt-3 border-t border-[#262626] flex items-center justify-between text-xs min-h-[28px]">
+          <div className="mt-4 pt-3 border-t border-white/[0.06] flex items-center justify-between text-xs min-h-[28px]">
             {hoveredCell ? (
               <div className="flex items-center gap-3">
-                <span className="font-semibold text-[#F5F5F5]">
+                <span className="font-semibold text-white">
                   {hoveredCell.day} · {String(hoveredCell.hour).padStart(2, '0')}:00
                 </span>
                 {hoveredCell.post_count > 0 ? (
                   <>
-                    <span className="text-[#F77737] font-semibold">
+                    <span className="text-amber-300 font-semibold">
                       {hoveredCell.avg_reach.toLocaleString()} avg reach
                     </span>
-                    <span className="text-[#737373]">
+                    <span className="text-zinc-500">
                       ({hoveredCell.post_count}{' '}
                       {hoveredCell.post_count === 1 ? 'post' : 'posts'})
                     </span>
                   </>
                 ) : (
-                  <span className="text-[#737373]">No posts published in this slot yet</span>
+                  <span className="text-zinc-500">No posts in this time slot yet</span>
                 )}
               </div>
             ) : (
-              <span className="text-[#737373]">
-                Hover over any time slot to inspect exact average reach and post density.
+              <span className="text-zinc-500">
+                Hover over any slot to see average reach for that time window.
               </span>
             )}
           </div>
         </div>
       </div>
 
-      {/* Top Model SHAP Explainability Bars */}
-      <div className="ig-card p-6">
+      {/* What Drives Your Reach */}
+      <div className="studio-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div>
-            <h2 className="text-base font-bold text-[#F5F5F5] flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[#0095F6]" />
-              SHAP Explainable AI
-              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#1C1C1E] text-[#0095F6] border border-[#363636]">
-                {shapMethod}
-              </span>
+            <h2 className="font-display text-base font-bold text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-pink-400" />
+              What Drives Your Reach
             </h2>
-            <p className="text-xs text-[#A8A8A8] mt-0.5">
-              Mean <code className="text-[#F5F5F5] font-mono">|SHAP value|</code> feature impact
-              computed across your synced posts on{' '}
-              <code className="text-[#F5F5F5] font-mono">base_engagement_model.pkl</code>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Top content and timing signals linked to higher performance
             </p>
           </div>
 
-          <div className="flex items-center p-1 rounded-xl bg-[#1C1C1E] border border-[#363636] text-xs">
+          <div className="flex items-center p-1 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs">
             <button
-              onClick={() => setFeatureMode('actionable')}
-              className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
-                featureMode === 'actionable'
-                  ? 'bg-[#0095F6] text-white'
-                  : 'text-[#A8A8A8] hover:text-[#F5F5F5]'
+              onClick={() => setDriverMode('content')}
+              className={`px-3 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                driverMode === 'content'
+                  ? 'bg-white/12 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              SHAP (Actionable)
+              Content Impact
             </button>
             <button
-              onClick={() => setFeatureMode('raw')}
-              className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
-                featureMode === 'raw'
-                  ? 'bg-[#0095F6] text-white'
-                  : 'text-[#A8A8A8] hover:text-[#F5F5F5]'
+              onClick={() => setDriverMode('overall')}
+              className={`px-3 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                driverMode === 'overall'
+                  ? 'bg-white/12 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              SHAP (All Raw)
-            </button>
-            <button
-              onClick={() => setFeatureMode('gain')}
-              className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
-                featureMode === 'gain'
-                  ? 'bg-[#0095F6] text-white'
-                  : 'text-[#A8A8A8] hover:text-[#F5F5F5]'
-              }`}
-            >
-              XGBoost Gain
+              Overall Rank
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3.5">
-          {activeImportances.map((item, idx) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+          {activeDrivers.map((item, idx) => {
             const pct =
-              item.importance > 0 ? Math.max(4, (item.importance / maxImportance) * 100) : 0
+              item.importance > 0 ? Math.max(6, (item.importance / maxDriver) * 100) : 0
             return (
               <div key={item.feature} className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#F5F5F5] font-medium truncate pr-2">
-                    <span className="text-[#737373] font-mono mr-2">
+                  <span className="text-zinc-200 font-medium truncate pr-2">
+                    <span className="text-zinc-500 mr-2">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
-                    {item.display_name}
+                    {cleanDriverLabel(item.display_name)}
                   </span>
-                  <span className="font-mono text-[11px] text-[#E1306C] shrink-0">
-                    {featureMode === 'gain'
-                      ? `${(item.importance * 100).toFixed(3)}%`
-                      : item.importance.toFixed(6)}
+                  <span className="text-[11px] font-semibold text-pink-300 shrink-0">
+                    {Math.round(pct)} score
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-[#1C1C1E] overflow-hidden">
+                <div className="h-2 rounded-full bg-white/[0.06] overflow-hidden">
                   <div
                     className="h-full rounded-full ig-gradient-bg transition-all duration-500"
                     style={{ width: `${pct}%` }}
@@ -399,20 +389,21 @@ export default function AnalyticsView({ analytics }) {
         </div>
 
         {activeHours.length > 0 && (
-          <div className="mt-6 pt-5 border-t border-[#262626]">
-            <div className="text-xs font-semibold text-[#F5F5F5] mb-3">
-              Live Online Followers by Hour (Meta Graph API)
+          <div className="mt-6 pt-5 border-t border-white/[0.06]">
+            <div className="text-xs font-semibold text-white mb-3 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-sky-400" />
+              When Your Followers Are Online
             </div>
             <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
               {activeHours.map((slot) => (
                 <div
                   key={slot.hour}
-                  className="rounded-lg bg-[#1C1C1E] border border-[#262626] p-2 text-center"
+                  className="rounded-xl bg-white/[0.04] border border-white/[0.07] p-2 text-center"
                 >
-                  <div className="text-[10px] font-mono text-[#737373]">
+                  <div className="text-[10px] text-zinc-500">
                     {String(slot.hour).padStart(2, '0')}h
                   </div>
-                  <div className="text-[11px] font-semibold text-[#0095F6]">
+                  <div className="text-[11px] font-semibold text-sky-300">
                     {slot.followers_online.toLocaleString()}
                   </div>
                 </div>
@@ -420,42 +411,33 @@ export default function AnalyticsView({ analytics }) {
             </div>
           </div>
         )}
-
-        {featureMode === 'actionable' && (
-          <p className="text-[11px] text-[#737373] mt-5">
-            Actionable SHAP view excludes raw <code className="text-[#A8A8A8]">post_datetime_*</code>,{' '}
-            <code className="text-[#A8A8A8]">post_date_*</code>, and{' '}
-            <code className="text-[#A8A8A8]">performance_bucket_label_*</code> columns. Switch to{' '}
-            <strong className="text-[#A8A8A8]">SHAP (All Raw)</strong> to inspect unfiltered TreeExplainer attributions.
-          </p>
-        )}
       </div>
 
       {/* Expandable Recent Posts Table */}
-      <div className="ig-card overflow-hidden">
+      <div className="studio-card overflow-hidden">
         <button
           onClick={() => setShowPosts((v) => !v)}
-          className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-[#1C1C1E]/60 transition-colors cursor-pointer"
+          className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
         >
           <div>
-            <h3 className="text-sm font-bold text-[#F5F5F5]">Recent Synced Posts</h3>
-            <p className="text-xs text-[#737373]">
-              Latest {recentPosts.length} records persisted in SQLite
+            <h3 className="text-sm font-bold text-white">Recent Posts</h3>
+            <p className="text-xs text-zinc-500">
+              Your latest {recentPosts.length} synced posts and metrics
             </p>
           </div>
           {showPosts ? (
-            <ChevronUp className="w-4 h-4 text-[#A8A8A8]" />
+            <ChevronUp className="w-4 h-4 text-zinc-400" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-[#A8A8A8]" />
+            <ChevronDown className="w-4 h-4 text-zinc-400" />
           )}
         </button>
 
         {showPosts && (
-          <div className="overflow-x-auto border-t border-[#262626]">
+          <div className="overflow-x-auto border-t border-white/[0.07]">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#1C1C1E] text-[#A8A8A8] uppercase tracking-wider text-[10px]">
+              <thead className="bg-white/[0.03] text-zinc-400 uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="py-3 px-4">Timestamp</th>
+                  <th className="py-3 px-4">Date</th>
                   <th className="py-3 px-4">Format</th>
                   <th className="py-3 px-4 text-right">Reach</th>
                   <th className="py-3 px-4 text-right">Likes</th>
@@ -463,33 +445,33 @@ export default function AnalyticsView({ analytics }) {
                   <th className="py-3 px-4">Caption</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#262626]">
+              <tbody className="divide-y divide-white/[0.05]">
                 {recentPosts.map((p) => (
-                  <tr key={p.post_id} className="hover:bg-[#1C1C1E]/50">
-                    <td className="py-2.5 px-4 font-mono text-[#737373] whitespace-nowrap">
+                  <tr key={p.post_id} className="hover:bg-white/[0.02]">
+                    <td className="py-2.5 px-4 text-zinc-500 whitespace-nowrap">
                       {p.timestamp}
                     </td>
                     <td className="py-2.5 px-4">
                       <span
                         className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
                         style={{
-                          backgroundColor: `${FORMAT_COLORS[p.media_type] || '#E1306C'}24`,
+                          backgroundColor: `${FORMAT_COLORS[p.media_type] || '#E1306C'}22`,
                           color: FORMAT_COLORS[p.media_type] || '#E1306C',
                         }}
                       >
                         {p.media_type}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right font-semibold text-[#F5F5F5]">
+                    <td className="py-2.5 px-4 text-right font-semibold text-white">
                       {p.reach.toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 text-right text-[#A8A8A8]">
+                    <td className="py-2.5 px-4 text-right text-zinc-300">
                       {p.likes.toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 text-right text-[#A8A8A8]">
+                    <td className="py-2.5 px-4 text-right text-zinc-300">
                       {p.saves.toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 text-[#737373] max-w-md truncate">{p.caption}</td>
+                    <td className="py-2.5 px-4 text-zinc-400 max-w-md truncate">{p.caption}</td>
                   </tr>
                 ))}
               </tbody>

@@ -26,15 +26,8 @@ export default function App() {
   const [isOAuthSyncing, setIsOAuthSyncing] = useState(false)
   const [syncMessage, setSyncMessage] = useState('')
   const [error, setError] = useState('')
-  const [geminiApiKey, setGeminiApiKey] = useState(
-    () => localStorage.getItem('instapulse_gemini_key') || ''
-  )
   const oauthAttemptedRef = useRef(false)
   const refreshAttemptedRef = useRef(false)
-
-  useEffect(() => {
-    localStorage.setItem('instapulse_gemini_key', geminiApiKey)
-  }, [geminiApiKey])
 
   const persistSession = (data, { switchToAnalytics = false } = {}) => {
     setSession(data)
@@ -42,9 +35,8 @@ export default function App() {
     if (data?.profile?.ig_user_id) {
       localStorage.setItem(STORAGE_USER_ID_KEY, String(data.profile.ig_user_id))
     }
-    const token = data?.long_lived_token
-    if (token) {
-      localStorage.setItem(STORAGE_TOKEN_KEY, String(token))
+    if (data?.long_lived_token) {
+      localStorage.setItem(STORAGE_TOKEN_KEY, String(data.long_lived_token))
     }
     const exp = data?.token_expires_at || data?.profile?.token_expires_at
     if (exp) {
@@ -58,7 +50,7 @@ export default function App() {
     setIsWaitingForOAuth(false)
     setIsOAuthSyncing(true)
     setSyncMessage(
-      'Exchanging your OAuth code for a 60-day long-lived token, syncing your last 50–100 posts and insights, and computing SHAP importances...'
+      'Syncing your Instagram posts, audience activity, and top performance insights...'
     )
     setIsLoading(true)
     setError('')
@@ -69,7 +61,7 @@ export default function App() {
       })
       .catch((err) => {
         oauthAttemptedRef.current = false
-        setError(`Instagram OAuth sync failed: ${err.message}`)
+        setError(err.message || 'Could not complete Instagram sign-in. Please try again.')
       })
       .finally(() => {
         setIsOAuthSyncing(false)
@@ -87,7 +79,7 @@ export default function App() {
     setIsRefreshing(true)
     if (showOverlay) {
       setIsOAuthSyncing(true)
-      setSyncMessage('Refreshing your Instagram posts, insights, and account multiplier...')
+      setSyncMessage('Updating your latest Instagram posts and insights...')
     }
     if (!isAutoLoad) setError('')
 
@@ -100,14 +92,13 @@ export default function App() {
         if (err.status === 401 || err.status === 404) {
           clearStoredSession()
           setSession(null)
-          // Silently return to the Connect screen on auto-load when session is missing/expired.
           if (!isAutoLoad) {
-            setError(err.message || 'Your Instagram session expired. Please reconnect.')
+            setError('Your session has expired. Please sign in with Instagram again.')
           }
           return
         }
         if (!isAutoLoad) {
-          setError(err.message || 'Could not refresh your Instagram session.')
+          setError('Unable to refresh right now. Please try again in a moment.')
         }
       })
       .finally(() => {
@@ -116,7 +107,7 @@ export default function App() {
       })
   }
 
-  // Handle popup callback + returning-user automatic refresh (with stateless token fallback)
+  // Handle popup callback + seamless auto-refresh on page load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get('code')
@@ -134,7 +125,7 @@ export default function App() {
     }
 
     if (oauthErr) {
-      setError(`Instagram authorization cancelled or failed: ${oauthErr}`)
+      setError('Instagram sign-in was cancelled. Click Connect with Instagram to try again.')
       window.history.replaceState({}, document.title, window.location.pathname)
       return
     }
@@ -145,7 +136,6 @@ export default function App() {
       return
     }
 
-    // Returning creator: pass stored ig_user_id + stateless 60-day token fallback.
     const savedId = localStorage.getItem(STORAGE_USER_ID_KEY) || ''
     const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY) || ''
     const savedExp = localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || ''
@@ -158,7 +148,7 @@ export default function App() {
     }
   }, [])
 
-  // Listen for OAUTH_CODE / OAUTH_ERROR posted from the Meta popup window
+  // Listen for popup completion message
   useEffect(() => {
     const handleMessage = (event) => {
       if (event.origin !== window.location.origin) return
@@ -169,7 +159,7 @@ export default function App() {
         exchangeOAuthCode(payload.code)
       } else if (payload.type === 'OAUTH_ERROR') {
         setIsWaitingForOAuth(false)
-        setError(`Instagram authorization cancelled or failed: ${payload.error || 'Unknown error'}`)
+        setError('Instagram sign-in was cancelled. Click Connect with Instagram to try again.')
       }
     }
 
@@ -189,18 +179,18 @@ export default function App() {
 
   if (isOAuthSyncing) {
     return (
-      <div className="min-h-screen bg-[#000000] text-[#F5F5F5] flex items-center justify-center px-4">
-        <div className="ig-card p-8 sm:p-10 max-w-md w-full text-center flex flex-col items-center">
+      <div className="min-h-screen studio-canvas text-white flex items-center justify-center px-5">
+        <div className="studio-card p-8 sm:p-10 max-w-md w-full text-center flex flex-col items-center">
           <InstaPulseLogo size="md" stacked className="mb-6" />
           <div className="w-12 h-12 rounded-full ig-story-ring flex items-center justify-center mb-5">
-            <div className="w-full h-full rounded-full bg-[#000000] flex items-center justify-center">
-              <Loader2 className="w-5 h-5 text-[#F5F5F5] animate-spin" />
+            <div className="w-full h-full rounded-full bg-[#09090B] flex items-center justify-center">
+              <Loader2 className="w-5 h-5 text-white animate-spin" />
             </div>
           </div>
-          <h2 className="text-lg font-bold text-[#F5F5F5] mb-2">
-            Syncing Live Instagram Data
+          <h2 className="font-display text-lg font-bold text-white mb-2">
+            Preparing Your Studio
           </h2>
-          <p className="text-xs text-[#A8A8A8] leading-relaxed">{syncMessage}</p>
+          <p className="text-xs text-zinc-400 leading-relaxed">{syncMessage}</p>
         </div>
       </div>
     )
@@ -222,15 +212,11 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#000000] text-[#F5F5F5] flex flex-col">
+    <div className="min-h-screen studio-canvas text-zinc-100 flex flex-col">
       <TopKpiBar
         profile={session.profile}
-        keywords={session.keywords}
-        envGeminiConfigured={Boolean(session.model_info?.env_gemini_configured)}
         activeView={activeView}
         onChangeView={setActiveView}
-        geminiApiKey={geminiApiKey}
-        onChangeGeminiKey={setGeminiApiKey}
         isRefreshing={isRefreshing}
         onManualRefresh={() =>
           runSilentRefresh(
@@ -245,7 +231,7 @@ export default function App() {
 
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
         {error && (
-          <div className="mb-5 rounded-xl border border-[#ED4956]/40 bg-[#ED4956]/10 px-4 py-3 text-xs text-[#F5F5F5]">
+          <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-100">
             {error}
           </div>
         )}
@@ -253,12 +239,7 @@ export default function App() {
         {activeView === 'analytics' ? (
           <AnalyticsView analytics={session.analytics} />
         ) : (
-          <CoPilotView
-            profile={session.profile}
-            keywords={session.keywords}
-            geminiApiKey={geminiApiKey}
-            envGeminiConfigured={Boolean(session.model_info?.env_gemini_configured)}
-          />
+          <CoPilotView profile={session.profile} keywords={session.keywords} />
         )}
       </main>
     </div>

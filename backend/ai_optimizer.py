@@ -157,44 +157,63 @@ def optimize_caption_closed_loop(
     media_type: str,
     target_keywords: List[str],
     gemini_api_key: str = "",
+    day_of_week: str = "",
+    post_hour: int | None = None,
 ) -> Dict[str, str]:
-    """Rewrite a rough Instagram draft using Google Gemini (`gemini-2.5-flash`)."""
+    """Rewrite a rough Instagram draft using Google Gemini (`gemini-2.5-flash`, fallback `gemini-2.0-flash`)."""
     api_key = (gemini_api_key or "").strip()
     if not api_key:
         raise RuntimeError(
-            "GEMINI_API_KEY is missing. Configure it in backend/.env or the Gemini Key drawer."
+            "AI Caption Studio is temporarily unavailable right now. Please try again shortly."
         )
 
     keywords_str = ", ".join(target_keywords[:8]) if target_keywords else "creator growth, analytics"
+    timing_str = ""
+    if day_of_week and post_hour is not None:
+        timing_str = f"{day_of_week} at {int(post_hour):02d}:00"
+    elif day_of_week:
+        timing_str = day_of_week
+    else:
+        timing_str = "peak audience hour"
 
-    prompt = f"""You are an expert Instagram growth strategist and SEO copywriter.
-Rewrite the following rough draft caption for an Instagram {media_type.upper()} post so it maximizes reach, saves, shares, and comments.
+    prompt = f"""You are an elite Instagram growth strategist and SEO copywriter.
+Rewrite the following rough draft caption for an Instagram {media_type.upper()} post scheduled for {timing_str} so it maximizes reach, saves, shares, and comments.
 
-Draft caption:
+Original draft caption:
 \"\"\"{draft_caption.strip()}\"\"\"
 
-Requirements:
-1. Open with a scroll-stopping hook tailored to a {media_type} (first line under 120 characters).
-2. Preserve the creator's authentic voice and core message with clean, scannable line breaks.
-3. Naturally weave in 3–5 of these real high-performing Instagram SEO keywords from the creator's top posts: {keywords_str}.
-4. Keep the caption body engaging and positive (roughly 220–550 characters before hashtags).
-5. End with a clear save/comment Call-to-Action including a specific question.
-6. On the final line, include 6–8 hashtags mixing **broad** discoverability tags and **niche** tags tailored to these keywords.
-7. Output ONLY the final ready-to-paste caption with no intro, quotes, or markdown formatting."""
+Creator's top historical performing niche keywords:
+{keywords_str}
+
+Return ONLY the final ready-to-paste Instagram caption (no intro text, no quotes, no markdown labels, no bullet numbering) structured cleanly as:
+1. A scroll-stopping opening hook BEFORE the "More..." cutoff (strictly under 115 characters on the first line) tailored to a {media_type} posted on {timing_str}.
+2. Short, scannable body lines that preserve the creator's authentic voice and naturally weave in searchable Instagram SEO phrasing using 3–5 of the niche keywords above.
+3. A clear, natural save-and-comment Call-to-Action ending with an engaging question that sparks replies.
+4. A final line containing 6–8 balanced hashtags combining broad discoverability tags and focused niche tags tied to the creator's topic."""
 
     from google import genai
 
     client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt,
-    )
-    rewritten = (getattr(response, "text", "") or "").strip()
-    if not rewritten:
-        raise RuntimeError("Google Gemini returned an empty caption.")
+    last_error: Exception | None = None
 
-    return {
-        "caption": rewritten,
-        "engine": "gemini-2.5-flash",
-        "note": "Rewritten via Google Gemini 2.5 Flash using your real historical top TF-IDF keywords.",
-    }
+    for model_name in ("gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.0-flash"):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+            )
+            rewritten = (getattr(response, "text", "") or "").strip()
+            if rewritten:
+                return {
+                    "caption": rewritten,
+                    "engine": model_name,
+                    "note": "Tailored using your top-performing topics and planned posting slot.",
+                }
+            last_error = RuntimeError(f"{model_name} returned an empty response.")
+        except Exception as exc:
+            print(f"DEBUG Gemini ({model_name}) failed: {type(exc).__name__}: {exc}", flush=True)
+            last_error = exc
+
+    raise RuntimeError(
+        "AI Caption Studio is temporarily busy right now. Please try again in a moment."
+    ) from last_error
