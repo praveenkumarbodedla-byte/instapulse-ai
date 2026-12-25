@@ -187,6 +187,27 @@ def _fetch_audience_active_hours(
         return []
 
 
+def _redact_tokens(obj: Any) -> Any:
+    """Recursively mask any `access_token` fields before printing debug logs."""
+    if isinstance(obj, dict):
+        return {
+            k: ("<redacted>" if k == "access_token" and v else _redact_tokens(v))
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [_redact_tokens(item) for item in obj]
+    return obj
+
+
+def _extract_linked_ig(page: Dict[str, Any]) -> Dict[str, Any] | None:
+    """Check both `instagram_business_account` and `connected_instagram_account` on a Page."""
+    for key in ("instagram_business_account", "connected_instagram_account"):
+        candidate = page.get(key)
+        if isinstance(candidate, dict) and candidate.get("id"):
+            return candidate
+    return None
+
+
 def fetch_live_instagram_data(
     access_token: str,
     limit: int = 100,
@@ -197,46 +218,106 @@ def fetch_live_instagram_data(
         raise ValueError("A valid access_token is required.")
 
     ig_fields = "id,username,followers_count,profile_picture_url"
+    page_fields = (
+        f"id,name,access_token,"
+        f"instagram_business_account{{{ig_fields}}},"
+        f"connected_instagram_account{{{ig_fields}}}"
+    )
 
-    # Locate Facebook Page linked to an Instagram Business/Creator account.
+    # 1. Query /me/accounts for linked Facebook Pages & IG Business/Creator accounts.
     acct_resp = requests.get(
         f"{GRAPH_BASE_URL}/me/accounts",
         params={
-            "fields": f"id,name,instagram_business_account{{{ig_fields}}}",
+            "fields": page_fields,
             "access_token": access_token,
         },
         timeout=timeout,
     )
-    acct_data = acct_resp.json()
+    pages_response = acct_resp.json()
+    print("DEBUG /me/accounts:", _redact_tokens(pages_response), flush=True)
+
     if acct_resp.status_code != 200:
-        err_msg = acct_data.get("error", {}).get("message", acct_resp.text)
+        err_msg = pages_response.get("error", {}).get("message", acct_resp.text)
         raise RuntimeError(f"Failed to fetch linked Meta accounts: {err_msg}")
 
-    ig_account = None
-    for page in acct_data.get("data", []):
-        candidate = page.get("instagram_business_account")
-        if candidate and candidate.get("id"):
+    found_page_names: List[str] = []
+    ig_account: Dict[str, Any] | None = None
+
+    pages_list = pages_response.get("data", []) or []
+    for page in pages_list:
+        page_name = str(page.get("name") or page.get("id") or "Unnamed Page")
+        if page_name not in found_page_names:
+            found_page_names.append(page_name)
+        candidate = _extract_linked_ig(page)
+        if candidate:
             ig_account = candidate
             break
 
-    # Fallback: check /me directly for Unified Login edge cases.
+    # 2. If /me/accounts returned empty or had no linked IG account, check Business Portfolio owned pages.
     if not ig_account:
-        me_resp = requests.get(
-            f"{GRAPH_BASE_URL}/me",
-            params={
-                "fields": f"id,name,instagram_business_account{{{ig_fields}}}",
-                "access_token": access_token,
-            },
-            timeout=timeout,
-        )
-        if me_resp.status_code == 200:
-            candidate = me_resp.json().get("instagram_business_account")
-            if candidate and candidate.get("id"):
-                ig_account = candidate
+        try:
+            biz_resp = requests.get(
+                f"{GRAPH_BASE_URL}/me/businesses",
+                params={
+                    "fields": (
+                        f"id,name,"
+                        f"owned_pages{{{page_fields}}},"
+                        f"client_pages{{{page_fields}}}"
+                    ),
+                    "access_token": access_token,
+                },
+                timeout=timeout,
+            )
+            biz_data = biz_resp.json()
+            print("DEBUG /me/businesses:", _redact_tokens(biz_data), flush=True)
+            if biz_resp.status_code == 200:
+                for biz in biz_data.get("data", []) or []:
+                    for edge in ("owned_pages", "client_pages"):
+                        for page in (biz.get(edge) or {}).get("data", []) or []:
+                            page_name = str(page.get("name") or page.get("id") or "Unnamed Page")
+                            if page_name not in found_page_names:
+                                found_page_names.append(page_name)
+                            candidate = _extract_linked_ig(page)
+                            if candidate:
+                                ig_account = candidate
+                                break
+                        if ig_account:
+                            break
+                    if ig_account:
+                        break
+        except requests.RequestException:
+            pass
+
+    # 3. Fallback: check /me directly for Unified Login edge cases.
+    if not ig_account:
+        try:
+            me_resp = requests.get(
+                f"{GRAPH_BASE_URL}/me",
+                params={
+                    "fields": (
+                        f"id,name,"
+                        f"instagram_business_account{{{ig_fields}}},"
+                        f"connected_instagram_account{{{ig_fields}}}"
+                    ),
+                    "access_token": access_token,
+                },
+                timeout=timeout,
+            )
+            if me_resp.status_code == 200:
+                ig_account = _extract_linked_ig(me_resp.json())
+        except requests.RequestException:
+            pass
 
     if not ig_account:
+        if found_page_names:
+            pages_str = ", ".join(found_page_names)
+            raise RuntimeError(
+                f"Found Facebook Pages [{pages_str}], but none had a Creator/Business Instagram account linked."
+            )
         raise RuntimeError(
-            "No linked Instagram Business or Creator account was found on your Meta pages."
+            "No Facebook Pages or linked Instagram Business/Creator accounts were returned by Meta. "
+            "Ensure your Instagram account is switched to Business or Creator, linked to a Facebook Page, "
+            "and selected during Meta authorization."
         )
 
     ig_user_id = str(ig_account["id"])
