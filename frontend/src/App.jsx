@@ -8,6 +8,14 @@ import CoPilotView from './components/CoPilotView'
 import InstaPulseLogo from './components/InstaPulseLogo'
 
 const STORAGE_USER_ID_KEY = 'instapulse_ig_user_id'
+const STORAGE_TOKEN_KEY = 'instapulse_long_lived_token'
+const STORAGE_TOKEN_EXP_KEY = 'instapulse_token_expires_at'
+
+function clearStoredSession() {
+  localStorage.removeItem(STORAGE_USER_ID_KEY)
+  localStorage.removeItem(STORAGE_TOKEN_KEY)
+  localStorage.removeItem(STORAGE_TOKEN_EXP_KEY)
+}
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -28,11 +36,19 @@ export default function App() {
     localStorage.setItem('instapulse_gemini_key', geminiApiKey)
   }, [geminiApiKey])
 
-  const persistSession = (data) => {
+  const persistSession = (data, { switchToAnalytics = false } = {}) => {
     setSession(data)
-    setActiveView('analytics')
+    if (switchToAnalytics) setActiveView('analytics')
     if (data?.profile?.ig_user_id) {
       localStorage.setItem(STORAGE_USER_ID_KEY, String(data.profile.ig_user_id))
+    }
+    const token = data?.long_lived_token
+    if (token) {
+      localStorage.setItem(STORAGE_TOKEN_KEY, String(token))
+    }
+    const exp = data?.token_expires_at || data?.profile?.token_expires_at
+    if (exp) {
+      localStorage.setItem(STORAGE_TOKEN_EXP_KEY, String(exp))
     }
   }
 
@@ -49,7 +65,7 @@ export default function App() {
 
     completeOAuthCallback({ code })
       .then((data) => {
-        persistSession(data)
+        persistSession(data, { switchToAnalytics: true })
       })
       .catch((err) => {
         oauthAttemptedRef.current = false
@@ -61,25 +77,38 @@ export default function App() {
       })
   }
 
-  const runSilentRefresh = (igUserId, { silent = true } = {}) => {
-    if (!igUserId) return
+  const runSilentRefresh = (
+    igUserId,
+    longLivedToken = '',
+    tokenExpiresAt = '',
+    { isAutoLoad = false, showOverlay = false } = {}
+  ) => {
+    if (!igUserId && !longLivedToken) return
     setIsRefreshing(true)
-    if (!silent) {
+    if (showOverlay) {
       setIsOAuthSyncing(true)
       setSyncMessage('Refreshing your Instagram posts, insights, and account multiplier...')
     }
-    setError('')
+    if (!isAutoLoad) setError('')
 
-    refreshSession(igUserId)
+    refreshSession(igUserId, longLivedToken, tokenExpiresAt)
       .then((data) => {
-        setSession(data)
+        persistSession(data)
+        setError('')
       })
       .catch((err) => {
-        if (err.status === 401) {
-          localStorage.removeItem(STORAGE_USER_ID_KEY)
+        if (err.status === 401 || err.status === 404) {
+          clearStoredSession()
           setSession(null)
+          // Silently return to the Connect screen on auto-load when session is missing/expired.
+          if (!isAutoLoad) {
+            setError(err.message || 'Your Instagram session expired. Please reconnect.')
+          }
+          return
         }
-        setError(err.message || 'Could not refresh your Instagram session.')
+        if (!isAutoLoad) {
+          setError(err.message || 'Could not refresh your Instagram session.')
+        }
       })
       .finally(() => {
         setIsRefreshing(false)
@@ -87,7 +116,7 @@ export default function App() {
       })
   }
 
-  // Handle popup callback + returning-user automatic 60-day token refresh
+  // Handle popup callback + returning-user automatic refresh (with stateless token fallback)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get('code')
@@ -116,11 +145,16 @@ export default function App() {
       return
     }
 
-    // Returning creator: silently refresh using stored ig_user_id + 60-day SQLite token.
-    const savedId = localStorage.getItem(STORAGE_USER_ID_KEY)
-    if (savedId && !refreshAttemptedRef.current) {
+    // Returning creator: pass stored ig_user_id + stateless 60-day token fallback.
+    const savedId = localStorage.getItem(STORAGE_USER_ID_KEY) || ''
+    const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY) || ''
+    const savedExp = localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || ''
+    if ((savedId || savedToken) && !refreshAttemptedRef.current) {
       refreshAttemptedRef.current = true
-      runSilentRefresh(savedId, { silent: false })
+      runSilentRefresh(savedId, savedToken, savedExp, {
+        isAutoLoad: true,
+        showOverlay: true,
+      })
     }
   }, [])
 
@@ -146,7 +180,7 @@ export default function App() {
   const handleDisconnect = () => {
     oauthAttemptedRef.current = false
     refreshAttemptedRef.current = false
-    localStorage.removeItem(STORAGE_USER_ID_KEY)
+    clearStoredSession()
     setSession(null)
     setActiveView('analytics')
     setIsWaitingForOAuth(false)
@@ -198,7 +232,14 @@ export default function App() {
         geminiApiKey={geminiApiKey}
         onChangeGeminiKey={setGeminiApiKey}
         isRefreshing={isRefreshing}
-        onManualRefresh={() => runSilentRefresh(session.profile.ig_user_id, { silent: true })}
+        onManualRefresh={() =>
+          runSilentRefresh(
+            session.profile.ig_user_id,
+            localStorage.getItem(STORAGE_TOKEN_KEY) || '',
+            localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || '',
+            { isAutoLoad: false, showOverlay: false }
+          )
+        }
         onDisconnect={handleDisconnect}
       />
 

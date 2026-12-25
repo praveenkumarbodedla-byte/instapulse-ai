@@ -37,11 +37,16 @@ export async function completeOAuthCallback({ code, appId = '', appSecret = '', 
   return handleResponse(res)
 }
 
-export async function refreshSession(igUserId) {
+export async function refreshSession(igUserId = '', longLivedToken = '', tokenExpiresAt = '') {
+  const body = {}
+  if (igUserId) body.ig_user_id = String(igUserId)
+  if (longLivedToken) body.long_lived_token = String(longLivedToken)
+  if (tokenExpiresAt) body.token_expires_at = String(tokenExpiresAt)
+
   const res = await fetch(`${API_BASE_URL}/api/session/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ig_user_id: igUserId }),
+    body: JSON.stringify(body),
   })
   return handleResponse(res)
 }

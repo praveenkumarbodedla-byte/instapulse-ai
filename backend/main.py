@@ -78,7 +78,9 @@ class OAuthCallbackRequest(BaseModel):
 
 
 class SessionRefreshRequest(BaseModel):
-    ig_user_id: str = Field(..., min_length=1)
+    ig_user_id: Optional[str] = None
+    long_lived_token: Optional[str] = None
+    token_expires_at: Optional[str] = None
 
 
 class SimulateAndOptimizeRequest(BaseModel):
@@ -354,6 +356,8 @@ def _activate_and_build_session(
     bucket_cols = [c for c in model_features if c.startswith("performance_bucket_label_")]
 
     return {
+        "long_lived_token": long_lived_token,
+        "token_expires_at": token_expires_at,
         "profile": {
             "ig_user_id": ig_user_id,
             "username": username,
@@ -468,22 +472,36 @@ def oauth_callback(payload: OAuthCallbackRequest) -> Dict[str, Any]:
 
 @app.post("/api/session/refresh")
 def session_refresh(payload: SessionRefreshRequest) -> Dict[str, Any]:
-    """Silently refresh a returning creator's posts using their stored 60-day token."""
-    stored = get_user_session(payload.ig_user_id)
-    if not stored or not stored.get("long_lived_token"):
+    """Silently refresh a returning creator's posts using SQLite or stateless fallback token."""
+    stored = get_user_session(payload.ig_user_id) if payload.ig_user_id else None
+    stored_token = str(stored.get("long_lived_token") or "").strip() if stored else ""
+    stored_exp = str(stored.get("token_expires_at") or "").strip() if stored else ""
+    incoming_token = str(payload.long_lived_token or "").strip()
+    incoming_exp = str(payload.token_expires_at or "").strip()
+
+    if stored_token and not _is_token_expired(stored_exp):
+        token = stored_token
+        token_expires_at = stored_exp
+    elif incoming_token and not _is_token_expired(incoming_exp):
+        # Stateless fallback when Render's ephemeral SQLite disk was reset after sleep/restart.
+        token = incoming_token
+        token_expires_at = incoming_exp
+    elif stored_token and _is_token_expired(stored_exp):
+        raise HTTPException(
+            status_code=401,
+            detail="Your 60-day Instagram token has expired. Please reconnect with Instagram.",
+        )
+    elif incoming_token and _is_token_expired(incoming_exp):
+        raise HTTPException(
+            status_code=401,
+            detail="Your 60-day Instagram token has expired. Please reconnect with Instagram.",
+        )
+    else:
         raise HTTPException(
             status_code=401,
             detail="No saved Instagram session token found. Please connect with Instagram again.",
         )
 
-    token_expires_at = str(stored.get("token_expires_at") or "")
-    if _is_token_expired(token_expires_at):
-        raise HTTPException(
-            status_code=401,
-            detail="Your 60-day Instagram token has expired. Please reconnect with Instagram.",
-        )
-
-    token = str(stored["long_lived_token"])
     try:
         profile, posts_df, active_hours = fetch_live_instagram_data(access_token=token, limit=100)
     except Exception as exc:
