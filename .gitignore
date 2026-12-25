@@ -1,0 +1,32 @@
+# Environment secrets
+.env
+backend/.env
+frontend/.env
+.env.*
+
+# Local SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+instapulse.db
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Node / React build & dependency folders
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+
+# Keep trained ML artifacts tracked for deployment (Render)
+!backend/base_engagement_model.pkl
+!backend/model_features.pkl
+!backend/tfidf_vectorizer.pkl

@@ -1,0 +1,651 @@
+"""Production FastAPI backend for InstaPulse AI (Meta OAuth 2.0 + 60-Day Tokens + SHAP)."""
+
+from __future__ import annotations
+
+import os
+import sys
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(BACKEND_DIR / ".env", override=True)
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from ai_optimizer import extract_personal_keywords, optimize_caption_closed_loop
+from database import get_user_session, init_db, load_user_posts, save_user_posts, save_user_session
+from graph_api import (
+    DEFAULT_SCOPES,
+    exchange_code_for_long_lived_token,
+    fetch_live_instagram_data,
+    get_oauth_login_url,
+)
+from ml_engine import (
+    compute_account_multiplier,
+    compute_shap_importances,
+    get_feature_importances,
+    load_ml_artifacts,
+    predict_post_performance,
+)
+
+DAY_ORDER = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+]
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    load_ml_artifacts()
+    yield
+
+
+app = FastAPI(
+    title="InstaPulse AI API",
+    version="3.0.0",
+    description="Production-only Meta OAuth 2.0 closed-loop Instagram analytics and Gemini optimization API.",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class OAuthCallbackRequest(BaseModel):
+    code: str = Field(..., min_length=1)
+    app_id: Optional[str] = None
+    app_secret: Optional[str] = None
+    redirect_uri: Optional[str] = None
+
+
+class SessionRefreshRequest(BaseModel):
+    ig_user_id: str = Field(..., min_length=1)
+
+
+class SimulateAndOptimizeRequest(BaseModel):
+    ig_user_id: Optional[str] = None
+    draft_caption: str = Field("", description="Draft Instagram caption")
+    media_type: str = Field("reel", description="reel, carousel, or image")
+    day_of_week: str = Field("Wednesday", description="Monday..Sunday")
+    post_hour: int = Field(18, ge=0, le=23)
+    follower_count: Optional[int] = Field(None, ge=1)
+    account_multiplier: Optional[float] = Field(None, ge=0.4, le=3.0)
+    target_keywords: Optional[List[str]] = None
+    gemini_api_key: str = ""
+    optimize: bool = True
+
+
+def _pct_delta(before: float, after: float) -> float:
+    if before <= 0:
+        return 0.0
+    return round(((after - before) / before) * 100.0, 2)
+
+
+def _is_token_expired(token_expires_at: str) -> bool:
+    if not token_expires_at:
+        return False
+    try:
+        exp = datetime.fromisoformat(token_expires_at.replace("Z", "+00:00"))
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        return exp <= datetime.now(timezone.utc)
+    except ValueError:
+        return False
+
+
+def _build_analytics_payload(
+    posts_df: pd.DataFrame,
+    follower_count: int,
+    model: Any,
+    model_features: List[str],
+    active_hours: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    df = posts_df.copy()
+
+    shap_actionable_df, shap_method = compute_shap_importances(
+        posts_df=df,
+        follower_count=follower_count,
+        model=model,
+        model_features=model_features,
+        top_n=10,
+        actionable_only=True,
+    )
+    shap_raw_df, _ = compute_shap_importances(
+        posts_df=df,
+        follower_count=follower_count,
+        model=model,
+        model_features=model_features,
+        top_n=10,
+        actionable_only=False,
+    )
+
+    # Also compute XGBoost gain importances for fallback/inspection.
+    gain_actionable_df = get_feature_importances(
+        model=model,
+        model_features=model_features,
+        top_n=10,
+        actionable_only=True,
+    )
+
+    if df.empty:
+        return {
+            "kpis": {
+                "posts_analyzed": 0,
+                "avg_reach": 0,
+                "avg_engagement_rate": 0.0,
+                "top_format": "N/A",
+            },
+            "format_breakdown": [],
+            "heatmap": {
+                "days": DAY_ORDER,
+                "hours": [],
+                "cells": [],
+                "min_reach": 0,
+                "max_reach": 0,
+            },
+            "audience_active_hours": list(active_hours or []),
+            "shap_method": shap_method,
+            "shap_all_zero_actionable": bool(float(shap_actionable_df["importance"].sum()) == 0.0),
+            "feature_importances_actionable": [
+                {
+                    "feature": str(r["feature"]),
+                    "display_name": str(r["display_name"]),
+                    "importance": round(float(r["importance"]), 6),
+                }
+                for _, r in shap_actionable_df.iterrows()
+            ],
+            "feature_importances_raw": [
+                {
+                    "feature": str(r["feature"]),
+                    "display_name": str(r["display_name"]),
+                    "importance": round(float(r["importance"]), 6),
+                }
+                for _, r in shap_raw_df.iterrows()
+            ],
+            "gain_importances_actionable": [
+                {
+                    "feature": str(r["feature"]),
+                    "display_name": str(r["display_name"]),
+                    "importance": round(float(r["importance"]), 6),
+                }
+                for _, r in gain_actionable_df.iterrows()
+            ],
+            "recent_posts": [],
+        }
+
+    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+    df["interactions"] = df["likes"] + df["comments"] + df["saves"] + df.get("shares", 0)
+    safe_followers = max(int(follower_count), 1)
+    df["engagement_rate"] = (df["interactions"] / safe_followers) * 100.0
+    df["day_of_week"] = df["timestamp"].dt.day_name()
+    df["post_hour"] = df["timestamp"].dt.hour
+
+    format_df = (
+        df.groupby("media_type", as_index=False)
+        .agg(
+            avg_reach=("reach", "mean"),
+            avg_saves=("saves", "mean"),
+            avg_shares=("shares", "mean"),
+            avg_likes=("likes", "mean"),
+            avg_comments=("comments", "mean"),
+            post_count=("post_id", "count"),
+        )
+        .sort_values("avg_reach", ascending=False)
+    )
+
+    format_breakdown = [
+        {
+            "media_type": str(r["media_type"]),
+            "label": str(r["media_type"]).title(),
+            "avg_reach": int(round(float(r["avg_reach"]))),
+            "avg_saves": int(round(float(r["avg_saves"]))),
+            "avg_shares": int(round(float(r["avg_shares"]))),
+            "avg_likes": int(round(float(r["avg_likes"]))),
+            "avg_comments": int(round(float(r["avg_comments"]))),
+            "post_count": int(r["post_count"]),
+        }
+        for _, r in format_df.iterrows()
+    ]
+    top_format = format_breakdown[0]["label"] if format_breakdown else "N/A"
+
+    heat_src = df.dropna(subset=["day_of_week", "post_hour"]).copy()
+    heat_src["post_hour"] = heat_src["post_hour"].astype(int)
+    grouped = (
+        heat_src.groupby(["day_of_week", "post_hour"], as_index=False)
+        .agg(avg_reach=("reach", "mean"), post_count=("post_id", "count"))
+    )
+    hours_sorted = sorted(grouped["post_hour"].unique().tolist()) if not grouped.empty else []
+    cell_lookup = {
+        (str(r["day_of_week"]), int(r["post_hour"])): (
+            int(round(float(r["avg_reach"]))),
+            int(r["post_count"]),
+        )
+        for _, r in grouped.iterrows()
+    }
+    cells = []
+    values = []
+    for day in DAY_ORDER:
+        for hr in hours_sorted:
+            avg_r, cnt = cell_lookup.get((day, hr), (0, 0))
+            if cnt > 0:
+                values.append(avg_r)
+            cells.append({"day": day, "hour": hr, "avg_reach": avg_r, "post_count": cnt})
+
+    recent_rows = []
+    for _, r in df.head(20).iterrows():
+        ts = r["timestamp"]
+        recent_rows.append(
+            {
+                "post_id": str(r["post_id"]),
+                "media_type": str(r["media_type"]).title(),
+                "timestamp": ts.strftime("%Y-%m-%d %H:%M") if pd.notna(ts) else "",
+                "reach": int(r["reach"]),
+                "likes": int(r["likes"]),
+                "comments": int(r["comments"]),
+                "saves": int(r["saves"]),
+                "shares": int(r.get("shares", 0)),
+                "caption": str(r["caption"]),
+            }
+        )
+
+    return {
+        "kpis": {
+            "posts_analyzed": int(len(df)),
+            "avg_reach": int(round(float(df["reach"].mean()))),
+            "avg_engagement_rate": round(float(df["engagement_rate"].mean()), 2),
+            "top_format": top_format,
+        },
+        "format_breakdown": format_breakdown,
+        "heatmap": {
+            "days": DAY_ORDER,
+            "hours": hours_sorted,
+            "cells": cells,
+            "min_reach": int(min(values)) if values else 0,
+            "max_reach": int(max(values)) if values else 0,
+        },
+        "audience_active_hours": list(active_hours or []),
+        "shap_method": shap_method,
+        "shap_all_zero_actionable": bool(float(shap_actionable_df["importance"].sum()) == 0.0),
+        "feature_importances_actionable": [
+            {
+                "feature": str(r["feature"]),
+                "display_name": str(r["display_name"]),
+                "importance": round(float(r["importance"]), 6),
+            }
+            for _, r in shap_actionable_df.iterrows()
+        ],
+        "feature_importances_raw": [
+            {
+                "feature": str(r["feature"]),
+                "display_name": str(r["display_name"]),
+                "importance": round(float(r["importance"]), 6),
+            }
+            for _, r in shap_raw_df.iterrows()
+        ],
+        "gain_importances_actionable": [
+            {
+                "feature": str(r["feature"]),
+                "display_name": str(r["display_name"]),
+                "importance": round(float(r["importance"]), 6),
+            }
+            for _, r in gain_actionable_df.iterrows()
+        ],
+        "recent_posts": recent_rows,
+    }
+
+
+def _activate_and_build_session(
+    profile: Dict[str, Any],
+    posts_df: pd.DataFrame,
+    long_lived_token: str,
+    token_expires_at: str,
+    active_hours: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    model, model_features, tfidf = load_ml_artifacts()
+
+    ig_user_id = str(profile["ig_user_id"])
+    username = str(profile["username"])
+    follower_count = int(profile["follower_count"])
+    profile_pic = str(profile.get("profile_pic", "") or "")
+    last_synced = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    account_multiplier = compute_account_multiplier(posts_df, follower_count)
+
+    save_user_session(
+        ig_user_id=ig_user_id,
+        username=username,
+        long_lived_token=long_lived_token,
+        follower_count=follower_count,
+        account_multiplier=account_multiplier,
+        profile_pic=profile_pic,
+        token_expires_at=token_expires_at,
+        last_synced=last_synced,
+    )
+    save_user_posts(ig_user_id, posts_df)
+    persisted_df = load_user_posts(ig_user_id)
+    keywords = extract_personal_keywords(persisted_df, tfidf, top_n=8)
+    analytics = _build_analytics_payload(
+        persisted_df,
+        follower_count,
+        model,
+        model_features,
+        active_hours=active_hours,
+    )
+
+    bucket_cols = [c for c in model_features if c.startswith("performance_bucket_label_")]
+
+    return {
+        "profile": {
+            "ig_user_id": ig_user_id,
+            "username": username,
+            "follower_count": follower_count,
+            "account_multiplier": round(float(account_multiplier), 2),
+            "profile_pic": profile_pic,
+            "profile_picture_url": profile_pic,
+            "token_expires_at": token_expires_at,
+            "last_synced": last_synced,
+            "source_label": "Instagram Graph API",
+            "post_count": int(len(persisted_df)),
+        },
+        "keywords": keywords,
+        "analytics": analytics,
+        "model_info": {
+            "features_count": len(model_features),
+            "has_bucket_features": bool(bucket_cols),
+            "env_gemini_configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
+        },
+    }
+
+
+@app.get("/api/health")
+def health_check() -> Dict[str, Any]:
+    _model, model_features, _tfidf = load_ml_artifacts()
+    return {
+        "status": "ok",
+        "mode": "production-oauth-only",
+        "service": "InstaPulse AI FastAPI Backend",
+        "model_features_count": len(model_features),
+        "meta_oauth_configured": bool(os.environ.get("META_LOGIN_URL", "").strip()),
+        "env_gemini_configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
+    }
+
+
+@app.get("/api/oauth/url")
+def oauth_url(
+    app_id: Optional[str] = Query(default=None),
+    redirect_uri: Optional[str] = Query(default=None),
+) -> Dict[str, Any]:
+    env_login_url = os.environ.get("META_LOGIN_URL", "").strip()
+    if env_login_url and not app_id:
+        return {
+            "url": env_login_url,
+            "oauth_url": env_login_url,
+            "configured": True,
+            "redirect_uri": os.environ.get("META_REDIRECT_URI", "").strip(),
+            "scopes": list(DEFAULT_SCOPES),
+        }
+
+    resolved_app_id = (app_id or os.environ.get("META_APP_ID", "")).strip()
+    resolved_redirect = (
+        redirect_uri or os.environ.get("META_REDIRECT_URI", "http://localhost:5173")
+    ).strip()
+
+    if not resolved_app_id:
+        return {
+            "url": None,
+            "oauth_url": None,
+            "configured": False,
+            "redirect_uri": resolved_redirect,
+            "scopes": list(DEFAULT_SCOPES),
+            "message": "META_LOGIN_URL or META_APP_ID is not configured in backend/.env.",
+        }
+
+    url = get_oauth_login_url(resolved_app_id, resolved_redirect)
+    return {
+        "url": url,
+        "oauth_url": url,
+        "configured": True,
+        "redirect_uri": resolved_redirect,
+        "scopes": list(DEFAULT_SCOPES),
+    }
+
+
+@app.post("/api/oauth/callback")
+def oauth_callback(payload: OAuthCallbackRequest) -> Dict[str, Any]:
+    app_id = (payload.app_id or os.environ.get("META_APP_ID", "")).strip()
+    app_secret = (payload.app_secret or os.environ.get("META_APP_SECRET", "")).strip()
+    redirect_uri = (
+        os.environ.get("META_REDIRECT_URI", "") or payload.redirect_uri or "http://localhost:5173"
+    ).strip()
+
+    if not app_id or not app_secret:
+        raise HTTPException(
+            status_code=400,
+            detail="META_APP_ID and META_APP_SECRET are required in backend/.env.",
+        )
+
+    try:
+        token_info = exchange_code_for_long_lived_token(
+            app_id=app_id,
+            app_secret=app_secret,
+            redirect_uri=redirect_uri,
+            code=payload.code,
+        )
+        profile, posts_df, active_hours = fetch_live_instagram_data(
+            access_token=token_info["access_token"],
+            limit=100,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return _activate_and_build_session(
+        profile=profile,
+        posts_df=posts_df,
+        long_lived_token=token_info["access_token"],
+        token_expires_at=token_info["token_expires_at"],
+        active_hours=active_hours,
+    )
+
+
+@app.post("/api/session/refresh")
+def session_refresh(payload: SessionRefreshRequest) -> Dict[str, Any]:
+    """Silently refresh a returning creator's posts using their stored 60-day token."""
+    stored = get_user_session(payload.ig_user_id)
+    if not stored or not stored.get("long_lived_token"):
+        raise HTTPException(
+            status_code=401,
+            detail="No saved Instagram session token found. Please connect with Instagram again.",
+        )
+
+    token_expires_at = str(stored.get("token_expires_at") or "")
+    if _is_token_expired(token_expires_at):
+        raise HTTPException(
+            status_code=401,
+            detail="Your 60-day Instagram token has expired. Please reconnect with Instagram.",
+        )
+
+    token = str(stored["long_lived_token"])
+    try:
+        profile, posts_df, active_hours = fetch_live_instagram_data(access_token=token, limit=100)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=401,
+            detail=f"Background Instagram refresh failed: {exc}",
+        ) from exc
+
+    return _activate_and_build_session(
+        profile=profile,
+        posts_df=posts_df,
+        long_lived_token=token,
+        token_expires_at=token_expires_at,
+        active_hours=active_hours,
+    )
+
+
+@app.post("/api/simulate-and-optimize")
+def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]:
+    model, model_features, tfidf = load_ml_artifacts()
+
+    follower_count = payload.follower_count
+    account_multiplier = payload.account_multiplier
+    keywords = list(payload.target_keywords or [])
+
+    if payload.ig_user_id:
+        user_rec = get_user_session(payload.ig_user_id)
+        if user_rec:
+            if follower_count is None:
+                follower_count = int(user_rec["follower_count"])
+            if account_multiplier is None:
+                account_multiplier = float(user_rec["account_multiplier"])
+        if not keywords:
+            posts_df = load_user_posts(payload.ig_user_id)
+            keywords = extract_personal_keywords(posts_df, tfidf, top_n=8)
+
+    if not follower_count:
+        raise HTTPException(
+            status_code=400,
+            detail="A connected Instagram session or explicit follower_count is required.",
+        )
+
+    follower_count = int(follower_count)
+    account_multiplier = float(account_multiplier or 1.0)
+    if not keywords:
+        keywords = extract_personal_keywords(pd.DataFrame(), tfidf, top_n=8)
+
+    before = predict_post_performance(
+        caption=payload.draft_caption,
+        media_type=payload.media_type,
+        day_of_week=payload.day_of_week,
+        post_hour=payload.post_hour,
+        follower_count=follower_count,
+        account_multiplier=account_multiplier,
+        target_keywords=keywords,
+        model=model,
+        model_features=model_features,
+    )
+
+    if not payload.optimize:
+        return {
+            "before": before,
+            "after": None,
+            "optimization": None,
+            "lift": None,
+            "signal_diff": [],
+            "model_flat_note": False,
+            "target_keywords": keywords,
+        }
+
+    resolved_gemini_key = (
+        payload.gemini_api_key.strip() or os.environ.get("GEMINI_API_KEY", "").strip()
+    )
+
+    try:
+        opt = optimize_caption_closed_loop(
+            draft_caption=payload.draft_caption,
+            media_type=payload.media_type,
+            target_keywords=keywords,
+            gemini_api_key=resolved_gemini_key,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Google Gemini optimization failed: {exc}",
+        ) from exc
+
+    after = predict_post_performance(
+        caption=opt["caption"],
+        media_type=payload.media_type,
+        day_of_week=payload.day_of_week,
+        post_hour=payload.post_hour,
+        follower_count=follower_count,
+        account_multiplier=account_multiplier,
+        target_keywords=keywords,
+        model=model,
+        model_features=model_features,
+    )
+
+    bf = before["features"]
+    af = after["features"]
+    before_kw_hits = sum(1 for kw in keywords if kw.lower() in payload.draft_caption.lower())
+    after_kw_hits = sum(1 for kw in keywords if kw.lower() in opt["caption"].lower())
+
+    signal_diff = [
+        {
+            "signal": "Caption Length",
+            "before": f"{bf['caption_length']} chars",
+            "after": f"{af['caption_length']} chars",
+            "improved": 120 <= af["caption_length"] <= 700,
+        },
+        {
+            "signal": "Hashtags",
+            "before": str(bf["hashtag_count"]),
+            "after": str(af["hashtag_count"]),
+            "improved": 5 <= af["hashtag_count"] <= 10,
+        },
+        {
+            "signal": "Call-to-Action",
+            "before": "Present" if bf["has_call_to_action"] else "Missing",
+            "after": "Present" if af["has_call_to_action"] else "Missing",
+            "improved": af["has_call_to_action"] == 1,
+        },
+        {
+            "signal": "Sentiment Polarity",
+            "before": f"{bf['sentiment_score']:+.2f}",
+            "after": f"{af['sentiment_score']:+.2f}",
+            "improved": af["sentiment_score"] >= 0.0,
+        },
+        {
+            "signal": "SEO Keyword Hits",
+            "before": f"{before_kw_hits}/{len(keywords)}",
+            "after": f"{after_kw_hits}/{len(keywords)}",
+            "improved": after_kw_hits >= before_kw_hits and after_kw_hits > 0,
+        },
+    ]
+
+    model_flat_note = abs(after["raw_prediction"] - before["raw_prediction"]) < 1e-9
+
+    return {
+        "before": before,
+        "after": after,
+        "optimization": opt,
+        "lift": {
+            "reach_pct": _pct_delta(before["reach"], after["reach"]),
+            "interactions_pct": _pct_delta(before["interactions"], after["interactions"]),
+            "likes_plus_saves_pct": _pct_delta(
+                before["likes_plus_saves"], after["likes_plus_saves"]
+            ),
+            "engagement_rate_pct": _pct_delta(
+                before["engagement_rate"], after["engagement_rate"]
+            ),
+            "content_score_delta": int(after["content_score"] - before["content_score"]),
+            "content_score_pct": _pct_delta(before["content_score"], after["content_score"]),
+        },
+        "signal_diff": signal_diff,
+        "model_flat_note": model_flat_note,
+        "target_keywords": keywords,
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
