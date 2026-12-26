@@ -2,212 +2,46 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Instagram,
   Loader2,
-  Play,
-  Heart,
-  MessageCircle,
-  Send,
+  Clapperboard,
   Clock,
-  X,
-  Film,
+  ChevronDown,
   Sparkles,
-  BarChart3,
-  Zap,
+  RefreshCw,
+  Pencil,
+  Copy,
+  Check,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
 import { fetchOAuthUrl } from '../api'
+import InstaPulseLogo from './InstaPulseLogo'
 
-const REACH_ANCHORS = [
-  { hour: 18, value: 14.2 },
-  { hour: 19, value: 19.6 },
-  { hour: 20, value: 24.8 },
-  { hour: 21, value: 21.4 },
-  { hour: 22, value: 16.9 },
+const FORECAST_POINTS = [
+  { hr: 14, label: '2 PM', timeLabel: '2:00 PM', reach: 4.8 },
+  { hr: 15, label: '3 PM', timeLabel: '3:00 PM', reach: 6.4 },
+  { hr: 16, label: '4 PM', timeLabel: '4:00 PM', reach: 10.6 },
+  { hr: 17, label: '5 PM', timeLabel: '5:00 PM', reach: 12.1 },
+  { hr: 18, label: '6 PM', timeLabel: '6:00 PM', reach: 15.8 },
+  { hr: 19, label: '7 PM', timeLabel: '7:00 PM', reach: 18.4 },
+  { hr: 20, label: '8 PM', timeLabel: '8:00 PM', reach: 24.8 },
+  { hr: 21, label: '9 PM', timeLabel: '9:00 PM', reach: 19.2 },
+  { hr: 22, label: '10 PM', timeLabel: '10:00 PM', reach: 14.5 },
 ]
 
-function interpolateReach(hr) {
-  const clamped = Math.max(18, Math.min(22, hr))
-  for (let i = 0; i < REACH_ANCHORS.length - 1; i++) {
-    const a = REACH_ANCHORS[i]
-    const b = REACH_ANCHORS[i + 1]
-    if (clamped >= a.hour && clamped <= b.hour) {
-      const t = (clamped - a.hour) / (b.hour - a.hour)
-      // Smooth ease-in-out curve between anchor hours
-      const smooth = t * t * (3 - 2 * t)
-      return a.value + (b.value - a.value) * smooth
-    }
-  }
-  return 24.8
-}
+const SAMPLE_CAPTIONS = [
+  'Turn it up at 0:07.',
+  'Wait for the drop at 0:05. Save this mix.',
+  'POV: midnight edits hit different.',
+  'Bookmark this pacing trick for your next Reel.',
+]
 
-function formatHourBadge(hr) {
-  const totalMins = Math.round(hr * 60)
-  const h24 = Math.floor(totalMins / 60)
-  const mins = totalMins % 60
-  const period = h24 >= 12 ? 'PM' : 'AM'
-  const h12 = h24 > 12 ? h24 - 12 : h24 === 0 ? 12 : h24
-  return `${h12}:${String(mins).padStart(2, '0')} ${period}`
-}
+const EQ_HEIGHTS = [10, 18, 28, 16, 36, 22, 42, 26, 18, 30, 14, 22, 12]
 
-const MODAL_CONTENT = {
-  features: {
-    title: 'Features',
-    items: [
-      {
-        icon: BarChart3,
-        heading: 'Live Audience Heatmap',
-        desc: 'Pinpoint your highest-reach days and posting slots directly from your real Instagram insights.',
-      },
-      {
-        icon: Sparkles,
-        heading: 'AI Caption Studio',
-        desc: 'Rewrite rough drafts with scroll-stopping hooks, searchable topics, CTAs, and balanced hashtags.',
-      },
-      {
-        icon: Zap,
-        heading: 'Predicted Reach Lift',
-        desc: 'Compare before-and-after scores instantly and copy optimized captions in one click.',
-      },
-    ],
-  },
-  how: {
-    title: 'How it works',
-    items: [
-      {
-        icon: Instagram,
-        heading: '1. Connect Instagram',
-        desc: 'Authorize your Creator or Business account securely in a quick popup window.',
-      },
-      {
-        icon: BarChart3,
-        heading: '2. Read Your Peak Windows',
-        desc: 'Explore real post performance, format breakdowns, and audience activity heatmaps.',
-      },
-      {
-        icon: Sparkles,
-        heading: '3. Optimize Every Reel',
-        desc: 'Draft your caption, choose your slot, generate an AI rewrite, and check the lift.',
-      },
-    ],
-  },
-  faq: {
-    title: 'FAQ',
-    items: [
-      {
-        icon: Zap,
-        heading: 'Which accounts are supported?',
-        desc: 'Any Instagram Creator or Business account linked to a Facebook Page.',
-      },
-      {
-        icon: BarChart3,
-        heading: 'Is this based on my real posts?',
-        desc: 'Yes. Heatmaps, reach predictions, and caption topics are computed strictly from your synced account.',
-      },
-      {
-        icon: Sparkles,
-        heading: 'Can I post right after optimizing?',
-        desc: 'Click Copy Caption in Caption Studio to paste directly into Instagram.',
-      },
-    ],
-  },
-}
-
-function PulseSquareIcon() {
-  return (
-    <div className="w-8 h-8 rounded-[10px] bg-[#0B0712] border border-[#FF6B2B]/80 flex items-center justify-center shadow-[0_0_16px_rgba(236,72,153,0.45)] shrink-0">
-      <svg viewBox="0 0 24 24" className="w-4.5 h-4.5" fill="none">
-        <defs>
-          <linearGradient id="nav-pulse-g" x1="0%" y1="50%" x2="100%" y2="50%">
-            <stop offset="0%" stopColor="#FF7B38" />
-            <stop offset="100%" stopColor="#EC4899" />
-          </linearGradient>
-        </defs>
-        <polyline
-          points="2,13 6,13 9,5 13.5,19 16.5,10.5 18.5,13 22,13"
-          stroke="url(#nav-pulse-g)"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </div>
-  )
-}
-
-/** Animated 3D equalizer pulse wave ribbon whose amplitude responds live to the posting-time slider. */
-function PulseWaveRibbon({ intensity }) {
-  const bars = useMemo(() => {
-    const count = 48
-    return Array.from({ length: count }, (_, i) => {
-      const t = i / (count - 1)
-      // Smooth curved swoop wrapping bottom-left behind creator up to right edge of Reel card
-      const x = 18 + t * 564
-      const baseY = 238 + Math.sin(t * Math.PI * 1.18 + 0.55) * 68 - Math.pow(t, 2.2) * 86
-      const harmonic =
-        Math.sin(t * Math.PI * 5.2) * 0.4 +
-        Math.cos(t * Math.PI * 9.5) * 0.25 +
-        Math.exp(-Math.pow((t - 0.87) / 0.08, 2)) * 1.35 +
-        Math.exp(-Math.pow((t - 0.14) / 0.09, 2)) * 0.55
-      const height = Math.max(12, (20 + Math.abs(harmonic) * 42) * (0.62 + intensity * 0.58))
-      const color =
-        t < 0.28 ? '#FF9A3C' : t < 0.55 ? '#FF5578' : t < 0.8 ? '#EC4899' : '#FF7B38'
-      const opacity = 0.45 + 0.5 * intensity * (0.55 + Math.sin(t * Math.PI) * 0.45)
-      return { x, baseY, height, color, opacity, t }
-    })
-  }, [intensity])
-
-  return (
-    <svg
-      viewBox="0 0 600 340"
-      className="pointer-events-none absolute inset-x-[-10%] bottom-[-6%] w-[120%] h-[78%] z-10 lp-ribbon-glow"
-      fill="none"
-    >
-      <defs>
-        <linearGradient id="ribbon-stroke" x1="0%" y1="50%" x2="100%" y2="20%">
-          <stop offset="0%" stopColor="#FFD166" />
-          <stop offset="28%" stopColor="#FF6B2B" />
-          <stop offset="62%" stopColor="#EC4899" />
-          <stop offset="86%" stopColor="#A855F7" />
-          <stop offset="100%" stopColor="#FF7B38" />
-        </linearGradient>
-      </defs>
-
-      {/* Back luminous ribbon band */}
-      <path
-        d={`M ${bars[0].x} ${bars[0].baseY} ` + bars.map((b) => `L ${b.x} ${b.baseY}`).join(' ')}
-        stroke="url(#ribbon-stroke)"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeOpacity={0.78}
-      />
-
-      {/* 3D Vertical equalizer ribs */}
-      {bars.map((b, idx) => (
-        <line
-          key={idx}
-          x1={b.x}
-          y1={b.baseY + b.height * 0.35}
-          x2={b.x}
-          y2={b.baseY - b.height * 0.65}
-          stroke={b.color}
-          strokeWidth={idx % 2 === 0 ? '3.4' : '1.9'}
-          strokeLinecap="round"
-          strokeOpacity={b.opacity}
-          style={{ transition: 'y1 220ms ease-out, y2 220ms ease-out, stroke-opacity 220ms ease-out' }}
-        />
-      ))}
-
-      {/* Top crest highlight */}
-      <path
-        d={
-          `M ${bars[0].x} ${bars[0].baseY - bars[0].height * 0.65} ` +
-          bars.map((b) => `L ${b.x} ${b.baseY - b.height * 0.65}`).join(' ')
-        }
-        stroke="#FFFFFF"
-        strokeWidth="1.2"
-        strokeOpacity={0.35 + intensity * 0.35}
-        strokeLinecap="round"
-      />
-    </svg>
-  )
+function formatDuration(sec) {
+  const s = Math.max(0, Math.floor(sec))
+  return `0:${String(s).padStart(2, '0')}`
 }
 
 export default function OnboardingModal({
@@ -219,10 +53,15 @@ export default function OnboardingModal({
 }) {
   const [oauthLoading, setOauthLoading] = useState(false)
   const [oauthError, setOauthError] = useState('')
-  const [postingHour, setPostingHour] = useState(20) // Default: 8:00 PM peak
-  const [infoModal, setInfoModal] = useState(null)
+  const [selectedHour, setSelectedHour] = useState(20)
+  const [captionIdx, setCaptionIdx] = useState(0)
+  const [isEditingCaption, setIsEditingCaption] = useState(false)
+  const [customCaption, setCustomCaption] = useState(SAMPLE_CAPTIONS[0])
+  const [copied, setCopied] = useState(false)
+  const [isPlaying, setIsPlaying] = useState(true)
+  const [isMuted, setIsMuted] = useState(false)
+  const [currentSec, setCurrentSec] = useState(6)
   const [portraitOk, setPortraitOk] = useState(true)
-  const sliderRef = useRef(null)
   const popupRef = useRef(null)
   const pollRef = useRef(null)
 
@@ -239,27 +78,54 @@ export default function OnboardingModal({
     }
   }, [isWaitingForOAuth])
 
-  const predictedReach = interpolateReach(postingHour)
-  const intensity = Math.max(0.15, Math.min(1, (predictedReach - 14.0) / 10.8))
-  const nearestHour = Math.round(postingHour)
+  // Gentle scrubber progression when playing
+  useEffect(() => {
+    if (!isPlaying) return
+    const timer = setInterval(() => {
+      setCurrentSec((s) => (s >= 24 ? 0 : +(s + 0.25).toFixed(2)))
+    }, 250)
+    return () => clearInterval(timer)
+  }, [isPlaying])
 
-  // Dynamic sparkline points scaled by current slider intensity
-  const sparkPath = useMemo(() => {
-    const pts = [
-      [8, 52],
-      [28, 44 - intensity * 4],
-      [48, 36 - intensity * 2],
-      [68, 40 - intensity * 6],
-      [88, 30 - intensity * 10],
-      [108, 28 - intensity * 14],
-      [128, 22 - intensity * 12],
-      [142, 26 - intensity * 18],
-    ]
-    const line = `M ${pts.map((p) => `${p[0]} ${p[1].toFixed(1)}`).join(' L ')}`
-    const area = `${line} L 142 60 L 8 60 Z`
-    const end = pts[pts.length - 1]
-    return { line, area, end }
-  }, [intensity])
+  const activePoint =
+    FORECAST_POINTS.find((p) => p.hr === selectedHour) || FORECAST_POINTS[6]
+
+  // Compute SVG sparkline paths (viewBox 260 x 88)
+  const chart = useMemo(() => {
+    const w = 260
+    const padX = 6
+    const maxR = 26.5
+    const baseY = 78
+    const usableH = 62
+    const coords = FORECAST_POINTS.map((p, i) => {
+      const x = padX + (i / (FORECAST_POINTS.length - 1)) * (w - padX * 2)
+      const y = baseY - (p.reach / maxR) * usableH
+      return { ...p, x, y }
+    })
+    const line = coords
+      .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+      .join(' ')
+    const area = `${line} L ${coords[coords.length - 1].x.toFixed(1)} ${baseY} L ${coords[0].x.toFixed(1)} ${baseY} Z`
+    const active = coords.find((c) => c.hr === selectedHour) || coords[6]
+    return { coords, line, area, active, baseY }
+  }, [selectedHour])
+
+  const handleCycleCaption = () => {
+    const next = (captionIdx + 1) % SAMPLE_CAPTIONS.length
+    setCaptionIdx(next)
+    setCustomCaption(SAMPLE_CAPTIONS[next])
+    setIsEditingCaption(false)
+  }
+
+  const handleCopyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(customCaption)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    } catch {
+      setCopied(false)
+    }
+  }
 
   const handleConnect = async () => {
     setOauthError('')
@@ -320,112 +186,53 @@ export default function OnboardingModal({
     onCancelOAuthWait()
   }
 
-  const handleFocusSlider = () => {
-    sliderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    sliderRef.current?.focus()
-  }
-
   const displayError = oauthError || error
-  const tickCount = 37
-  const hourLabels = [
-    { hr: 18, label: '6 PM' },
-    { hr: 19, label: '7 PM' },
-    { hr: 20, label: '8 PM' },
-    { hr: 21, label: '9 PM' },
-    { hr: 22, label: '10 PM' },
-  ]
+  const axisLabels = FORECAST_POINTS.filter((p) => p.hr % 2 === 0)
 
   return (
-    <div className="lp-canvas min-h-screen lg:h-screen flex flex-col justify-between px-5 sm:px-8 lg:px-14 py-5">
-      {/* Warm Sunset-Amber, Rose-Magenta & Royal-Violet Glow */}
-      <div className="lp-glow" />
-
-      {/* Top Minimal Navigation Bar */}
-      <header className="relative z-20 max-w-[1320px] w-full mx-auto flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5">
-          <PulseSquareIcon />
-          <span className="font-sans text-xl font-extrabold tracking-tight text-white">
-            InstaPulse
-          </span>
-        </div>
-
-        <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-white/75">
-          <button
-            type="button"
-            onClick={() => setInfoModal('features')}
-            className="hover:text-white transition-colors cursor-pointer"
-          >
-            Features
-          </button>
-          <button
-            type="button"
-            onClick={() => setInfoModal('how')}
-            className="hover:text-white transition-colors cursor-pointer"
-          >
-            How it works
-          </button>
-          <button
-            type="button"
-            onClick={() => setInfoModal('faq')}
-            className="hover:text-white transition-colors cursor-pointer"
-          >
-            FAQ
-          </button>
-        </nav>
-
-        <button
-          type="button"
-          onClick={handleFocusSlider}
-          className="lp-glass-panel !rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-2 hover:border-white/35 transition-colors cursor-pointer"
-        >
-          <Play className="w-3.5 h-3.5" />
-          Try demo
-        </button>
+    <div className="ip-canvas min-h-screen lg:h-screen flex flex-col justify-between overflow-hidden px-5 sm:px-10 lg:px-14 pt-6 pb-4">
+      {/* Top Minimal Brand Logo */}
+      <header className="relative z-30 max-w-[1380px] w-full mx-auto flex items-center justify-between">
+        <InstaPulseLogo size="md" />
       </header>
 
-      {/* Main Split Hero */}
-      <main className="relative z-10 max-w-[1320px] w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-4 items-center py-4 lg:py-0">
-        {/* Left Column — Cinematic Mixed-Font Typography + Tactile CTA */}
-        <div className="lg:col-span-5 flex flex-col items-start animate-rise">
-          {/* Eyebrow with coral pulse icon */}
+      {/* Main 3-Zone Editorial Stage */}
+      <main className="relative z-10 max-w-[1380px] w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
+        {/* LEFT COLUMN — Monumental Headline + Acid-Lime CTA */}
+        <div className="lg:col-span-4 z-20 flex flex-col items-start animate-rise pt-6 lg:pt-0">
+          {/* Eyebrow */}
           <div className="inline-flex items-center gap-2.5 mb-5">
-            <svg viewBox="0 0 32 16" className="w-7 h-3.5" fill="none">
-              <polyline
-                points="0,9 9,9 12,2 16,14 19.5,6.5 22,9 32,9"
-                stroke="#FF6B4A"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span className="font-sans text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-[#FF8066]">
-              AI for Instagram Creators
+            <span className="inline-flex items-end gap-[2.5px] h-3.5" aria-hidden="true">
+              <span className="w-[3px] h-2 rounded-full bg-[#C9FF1E]" />
+              <span className="w-[3px] h-3.5 rounded-full bg-[#C9FF1E]" />
+              <span className="w-[3px] h-2.5 rounded-full bg-[#C9FF1E]" />
+            </span>
+            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#C9FF1E]">
+              Instagram Creator Studio
             </span>
           </div>
 
-          {/* Mixed-Font Headline */}
-          <h1 className="text-[52px] sm:text-[64px] xl:text-[74px] leading-[1.02] tracking-[-0.03em] font-extrabold text-white mb-5">
-            <span className="block">Make every</span>
-            <span className="block">
-              <span className="font-serif-italic font-bold lp-reel-text pr-2">Reel</span>
-              <span className="text-[#FF4F87]">count.</span>
-            </span>
+          {/* Stacked Condensed Display Headline */}
+          <h1 className="font-display uppercase text-[68px] sm:text-[84px] xl:text-[98px] leading-[0.9] tracking-[0.005em] mb-6">
+            <span className="block text-[#F5F5F5]">STOP THE</span>
+            <span className="block text-[#C9FF1E]">SCROLL.</span>
           </h1>
 
-          {/* Concise 2-line Subtitle */}
-          <p className="text-base sm:text-lg text-white/65 max-w-md leading-relaxed mb-8">
-            See how timing changes your predicted reach. Get AI captions tailored to your audience.
+          {/* Subtitle */}
+          <p className="text-sm sm:text-base text-[#9CA3AF] max-w-[300px] leading-relaxed mb-8">
+            Predict your Reel&apos;s reach, find the best time to post and write a caption that
+            fits.
           </p>
 
-          {/* Status / Error */}
+          {/* Waiting / Error */}
           {isWaitingForOAuth && (
-            <div className="mb-4 inline-flex items-center gap-3 lp-glass-panel !rounded-full px-4 py-2 text-xs">
-              <Loader2 className="w-3.5 h-3.5 text-[#FF7B38] animate-spin" />
-              <span className="text-white font-medium">Waiting for Instagram...</span>
+            <div className="mb-4 inline-flex items-center gap-3 ip-card !rounded-full px-4 py-2 text-xs">
+              <Loader2 className="w-3.5 h-3.5 text-[#C9FF1E] animate-spin" />
+              <span className="text-[#F5F5F5] font-medium">Waiting for Instagram...</span>
               <button
                 type="button"
                 onClick={handleCancelWaiting}
-                className="text-[#FFD166] font-semibold hover:underline cursor-pointer"
+                className="text-[#C9FF1E] font-semibold hover:underline cursor-pointer"
               >
                 Cancel
               </button>
@@ -433,21 +240,21 @@ export default function OnboardingModal({
           )}
 
           {displayError && (
-            <div className="mb-4 max-w-sm rounded-2xl border border-[#EC4899]/45 bg-[#EC4899]/15 backdrop-blur-xl px-4 py-2 text-xs text-white">
+            <div className="mb-4 max-w-xs rounded-2xl border border-[#C9FF1E]/40 bg-[#C9FF1E]/10 px-4 py-2 text-xs text-[#F5F5F5]">
               {displayError}
             </div>
           )}
 
-          {/* Claymorphic + Gradient CTA Pill */}
+          {/* Solid Acid-Lime Pill CTA */}
           <button
             onClick={handleConnect}
             disabled={oauthLoading || isLoading || isWaitingForOAuth}
-            className="lp-cta-btn px-7 py-3.5 text-sm sm:text-base font-bold inline-flex items-center gap-2.5 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
+            className="ip-lime-btn px-7 py-4 text-sm sm:text-[15px] inline-flex items-center gap-2.5 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
           >
             {oauthLoading || isWaitingForOAuth ? (
               <Loader2 className="w-5 h-5 animate-spin" />
             ) : (
-              <Instagram className="w-5 h-5" />
+              <Instagram className="w-5 h-5" strokeWidth={2.2} />
             )}
             <span>
               {oauthLoading
@@ -459,262 +266,299 @@ export default function OnboardingModal({
           </button>
         </div>
 
-        {/* Right Column — 3D Pop-Out Creator Frame + Pulse Ribbon + Interactive Time Slider */}
-        <div className="lg:col-span-7 relative flex flex-col items-center justify-center animate-rise-delay pt-8 lg:pt-0">
-          <div className="relative w-full max-w-[600px] h-[440px] sm:h-[500px] flex items-center justify-center">
-            {/* Tilted Vertical Dark-Glass Instagram Reel Frame */}
-            <div
-              className="absolute right-[10%] sm:right-[12%] top-[7%] w-[210px] sm:w-[248px] h-[320px] sm:h-[378px] rounded-[28px] overflow-hidden border border-white/40 shadow-[0_30px_70px_-15px_rgba(0,0,0,0.85),0_0_55px_-12px_rgba(255,107,43,0.45)] z-10"
-              style={{
-                transform: 'perspective(1000px) rotate(5deg) rotateY(-8deg)',
-                background:
-                  'linear-gradient(180deg, #FF9E64 0%, #E05E83 34%, #6D3B5E 62%, #241528 100%)',
-              }}
+        {/* CENTER COLUMN — Solid Acid-Lime Halo Circle + Monochrome Headphones Portrait + Floating Scrubber */}
+        <div className="lg:col-span-5 relative flex items-end justify-center self-end min-h-[380px] sm:min-h-[480px] lg:h-full">
+          {/* Acid-Lime Halo Circle */}
+          <div
+            className="pointer-events-none absolute top-[6%] sm:top-[5%] left-1/2 -translate-x-1/2 w-[300px] h-[300px] sm:w-[390px] sm:h-[390px] xl:w-[420px] xl:h-[420px] rounded-full bg-[#C9FF1E] z-0"
+            aria-hidden="true"
+          />
+
+          {/* Subtle Left Lime Equalizer Bars */}
+          <div
+            className="pointer-events-none hidden sm:flex items-center gap-[4px] absolute left-[-4%] bottom-[38%] z-10 h-12"
+            aria-hidden="true"
+          >
+            {EQ_HEIGHTS.slice(0, 10).map((h, i) => (
+              <span
+                key={`l-${i}`}
+                style={{
+                  height: `${h}px`,
+                  animationDelay: `${i * 0.08}s`,
+                }}
+                className={`w-[2px] rounded-full bg-[#C9FF1E]/85 eq-bar ${
+                  isPlaying && !isMuted ? '' : 'eq-bar-paused'
+                }`}
+              />
+            ))}
+          </div>
+
+          {/* Subtle Right Lime Equalizer Bars */}
+          <div
+            className="pointer-events-none hidden sm:flex items-center gap-[4px] absolute right-[-4%] bottom-[38%] z-10 h-12"
+            aria-hidden="true"
+          >
+            {EQ_HEIGHTS.slice(2).map((h, i) => (
+              <span
+                key={`r-${i}`}
+                style={{
+                  height: `${h}px`,
+                  animationDelay: `${i * 0.1}s`,
+                }}
+                className={`w-[2px] rounded-full bg-[#C9FF1E]/85 eq-bar ${
+                  isPlaying && !isMuted ? '' : 'eq-bar-paused'
+                }`}
+              />
+            ))}
+          </div>
+
+          {/* Monochrome Headphones Creator Portrait (Transparent PNG Cutout) */}
+          {portraitOk && (
+            <div className="relative z-10 w-[330px] sm:w-[450px] xl:w-[495px] h-[400px] sm:h-[540px] xl:h-[590px] flex items-end justify-center pointer-events-none">
+              <img
+                src="/hero-creator.png"
+                alt="Creator listening to music in monochrome editorial style"
+                onError={() => setPortraitOk(false)}
+                className="w-full h-full object-contain object-bottom"
+              />
+            </div>
+          )}
+
+          {/* Bottom Floating Audio / Reel Scrubber Bar */}
+          <div className="ip-card-glass !rounded-full absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-[440px] px-3 py-2 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((v) => !v)}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+              className="w-9 h-9 rounded-full bg-[#F5F5F5] text-[#050605] flex items-center justify-center shrink-0 hover:scale-105 transition-transform cursor-pointer"
             >
-              {/* Sunset coastal cliff SVG backdrop inside the Reel */}
-              <svg viewBox="0 0 250 380" className="absolute inset-0 w-full h-full" preserveAspectRatio="xMidYMid slice">
-                <defs>
-                  <linearGradient id="reel-sky" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#94A3B8" stopOpacity="0.45" />
-                    <stop offset="32%" stopColor="#F59E0B" stopOpacity="0.85" />
-                    <stop offset="56%" stopColor="#FF6B2B" />
-                    <stop offset="100%" stopColor="#1E1426" />
-                  </linearGradient>
-                  <radialGradient id="reel-sun" cx="46%" cy="54%" r="28%">
-                    <stop offset="0%" stopColor="#FFF7D6" />
-                    <stop offset="35%" stopColor="#FFD166" stopOpacity="0.85" />
-                    <stop offset="100%" stopColor="#FF6B2B" stopOpacity="0" />
-                  </radialGradient>
-                </defs>
-                <rect width="250" height="380" fill="url(#reel-sky)" />
-                <circle cx="115" cy="205" r="78" fill="url(#reel-sun)" />
-                <circle cx="115" cy="205" r="10" fill="#FFFBEB" />
-                {/* Distant ocean horizon */}
-                <rect x="0" y="220" width="250" height="160" fill="#3B2133" />
-                <rect x="0" y="220" width="250" height="28" fill="#FF9A5A" fillOpacity="0.32" />
-                {/* Shimmering sun reflection */}
-                <ellipse cx="115" cy="236" rx="34" ry="8" fill="#FFD166" fillOpacity="0.45" />
-                <ellipse cx="115" cy="252" rx="18" ry="5" fill="#FF7B38" fillOpacity="0.38" />
-                {/* Coastal cliffs */}
-                <path d="M0,210 L40,198 L72,216 L96,238 L120,256 L142,272 L90,340 L0,340 Z" fill="#1F1220" />
-                <path d="M168,248 L205,222 L250,214 L250,380 L150,380 L165,280 Z" fill="#1B101D" />
-                <path d="M0,305 L85,282 L160,310 L250,295 L250,380 L0,380 Z" fill="#120A16" />
-              </svg>
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-[#050605]" />
+              ) : (
+                <Play className="w-4 h-4 fill-[#050605] ml-0.5" />
+              )}
+            </button>
 
-              {/* Soft inner top specular highlight */}
-              <div className="pointer-events-none absolute inset-0 rounded-[28px] border border-white/25" />
-
-              {/* Reels top badge */}
-              <div className="relative z-10 flex items-center gap-1.5 px-4 pt-3.5 text-white text-xs font-semibold drop-shadow">
-                <Film className="w-4 h-4" />
-                Reels
+            <div className="relative flex-1 h-5 flex items-center">
+              <div className="w-full h-[3px] rounded-full bg-white/20 overflow-hidden">
+                <div
+                  className="h-full bg-[#C9FF1E]"
+                  style={{ width: `${(currentSec / 24) * 100}%` }}
+                />
               </div>
+              <input
+                type="range"
+                min={0}
+                max={24}
+                step={0.25}
+                value={currentSec}
+                onChange={(e) => setCurrentSec(Number(e.target.value))}
+                aria-label="Reel timeline"
+                className="ip-range absolute inset-0 w-full h-full m-0"
+              />
+            </div>
 
-              {/* Bottom Reel icons + progress bar */}
-              <div className="absolute inset-x-0 bottom-0 z-10 px-4 pb-11 pt-12 bg-gradient-to-t from-black/75 to-transparent">
-                <div className="flex items-center gap-3 text-white/90 mb-2">
-                  <Heart className="w-4 h-4" />
-                  <MessageCircle className="w-4 h-4" />
-                  <Send className="w-4 h-4" />
-                </div>
-                <div className="h-[2.5px] rounded-full bg-white/25 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-white transition-all duration-200"
-                    style={{ width: `${32 + intensity * 58}%` }}
-                  />
-                </div>
+            <span className="font-tabular text-xs font-medium text-[#F5F5F5]/85 whitespace-nowrap">
+              {formatDuration(currentSec)} / 0:24
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setIsMuted((v) => !v)}
+              aria-label={isMuted ? 'Unmute' : 'Mute'}
+              className="text-[#F5F5F5]/75 hover:text-[#F5F5F5] transition-colors pr-1 cursor-pointer"
+            >
+              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN — Floating "Reel forecast" Card */}
+        <div className="lg:col-span-3 z-20 flex justify-center lg:justify-end animate-rise-delay pb-4 lg:pb-0">
+          <div className="ip-card w-full max-w-[330px] p-5 space-y-4">
+            {/* Header */}
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F5]">
+                <Clapperboard className="w-4.5 h-4.5 text-[#F5F5F5]" />
+                Reel forecast
+              </div>
+              <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full border border-white/15 text-[#9CA3AF]">
+                Sample
+              </span>
+            </div>
+
+            {/* Predicted Reach */}
+            <div>
+              <div className="text-xs text-[#9CA3AF] mb-1">Predicted reach</div>
+              <div className="font-tabular text-[40px] leading-none font-bold text-[#F5F5F5] tracking-tight">
+                {activePoint.reach.toFixed(1)}K
               </div>
             </div>
 
-            {/* 3D Pop-Out Creator Portrait (Layered in front of & above Reel border) */}
-            {portraitOk && (
-              <div
-                className="pointer-events-none absolute left-[2%] sm:left-[6%] top-[-2%] w-[64%] sm:w-[66%] h-[82%] z-20 flex items-end justify-center"
-                style={{
-                  WebkitMaskImage:
-                    'radial-gradient(ellipse 68% 72% at 54% 48%, #000 58%, transparent 98%)',
-                  maskImage:
-                    'radial-gradient(ellipse 68% 72% at 54% 48%, #000 58%, transparent 98%)',
-                }}
-              >
-                <img
-                  src="/hero-creator.jpg"
-                  alt="Instagram creator smiling in sunset light"
-                  onError={() => setPortraitOk(false)}
-                  className="w-full h-full object-contain object-bottom mix-blend-lighten drop-shadow-[0_12px_36px_rgba(255,107,43,0.3)]"
-                />
-              </div>
-            )}
-
-            {/* 3D Glowing Pulse Wave Ribbon wrapping lower half */}
-            <PulseWaveRibbon intensity={intensity} />
-
-            {/* Floating Liquid-Glass "Predicted reach" Card (Top Right of Reel) */}
-            <div className="lp-glass-panel absolute right-[0%] sm:right-[1%] top-[16%] sm:top-[18%] w-[166px] sm:w-[196px] rounded-[22px] p-4 z-30">
-              <div className="text-[11px] sm:text-xs font-medium text-white/75 mb-1">
-                Predicted reach
-              </div>
-              <div className="font-sans text-3xl sm:text-[34px] font-extrabold tracking-tight text-white leading-none mb-2 font-tabular">
-                {predictedReach.toFixed(1)}K
-              </div>
-
-              {/* Dynamic glowing pink-orange sparkline */}
-              <svg viewBox="0 0 150 62" className="w-full h-[46px] overflow-visible">
+            {/* Acid-Lime Sparkline Area Chart */}
+            <div>
+              <svg viewBox="0 0 260 88" className="w-full h-[94px] overflow-visible">
                 <defs>
-                  <linearGradient id="spark-line" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#FF7B38" />
-                    <stop offset="55%" stopColor="#FF4F87" />
-                    <stop offset="100%" stopColor="#EC4899" />
-                  </linearGradient>
-                  <linearGradient id="spark-fill" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#EC4899" stopOpacity="0.45" />
-                    <stop offset="100%" stopColor="#EC4899" stopOpacity="0.02" />
+                  <linearGradient id="ip-spark-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="#C9FF1E" stopOpacity="0.34" />
+                    <stop offset="100%" stopColor="#C9FF1E" stopOpacity="0.02" />
                   </linearGradient>
                 </defs>
-                <path
-                  d={sparkPath.area}
-                  fill="url(#spark-fill)"
-                  style={{ transition: 'd 220ms ease-out' }}
+
+                {/* Horizontal dashed grid */}
+                {[22, 42, 62, 78].map((gy) => (
+                  <line
+                    key={gy}
+                    x1="4"
+                    y1={gy}
+                    x2="256"
+                    y2={gy}
+                    stroke="rgba(255,255,255,0.08)"
+                    strokeDasharray="3 3"
+                    strokeWidth="1"
+                  />
+                ))}
+
+                {/* Active vertical crosshair */}
+                <line
+                  x1={chart.active.x}
+                  y1={chart.active.y}
+                  x2={chart.active.x}
+                  y2={chart.baseY}
+                  stroke="rgba(201,255,30,0.45)"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
                 />
+
+                <path d={chart.area} fill="url(#ip-spark-fill)" />
                 <path
-                  d={sparkPath.line}
+                  d={chart.line}
                   fill="none"
-                  stroke="url(#spark-line)"
-                  strokeWidth="3"
+                  stroke="#C9FF1E"
+                  strokeWidth="2.4"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  style={{ transition: 'd 220ms ease-out' }}
+                />
+
+                {/* Glowing active point */}
+                <circle
+                  cx={chart.active.x}
+                  cy={chart.active.y}
+                  r="7"
+                  fill="rgba(201,255,30,0.22)"
                 />
                 <circle
-                  cx={sparkPath.end[0]}
-                  cy={sparkPath.end[1]}
-                  r="4.2"
-                  fill="#FFF"
-                  stroke="#EC4899"
-                  strokeWidth="2.2"
-                  style={{ filter: 'drop-shadow(0 0 8px #EC4899)' }}
+                  cx={chart.active.x}
+                  cy={chart.active.y}
+                  r="4"
+                  fill="#050605"
+                  stroke="#C9FF1E"
+                  strokeWidth="2.4"
                 />
               </svg>
-            </div>
 
-            {/* Interactive Posting-Time Slider (`6 PM` to `10 PM`) */}
-            <div className="lp-glass-panel absolute bottom-[2%] right-[1%] sm:right-[4%] w-[94%] sm:w-[430px] rounded-[24px] px-5 pt-4 pb-3.5 z-30">
-              <div className="flex items-center justify-between gap-3 mb-3.5">
-                <div className="flex items-center gap-2.5">
-                  <Clock className="w-5 h-5 text-white/90" />
-                  <span className="text-sm sm:text-base font-semibold text-white">
-                    Posting time
-                  </span>
-                </div>
-                <span className="rounded-full bg-[#24132B]/90 border border-[#EC4899]/40 px-3.5 py-1 font-tabular text-xs sm:text-sm font-bold text-[#FF85B3] shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)]">
-                  {formatHourBadge(postingHour)}
-                </span>
-              </div>
-
-              {/* Calibrated Tick Marks + Overlaid Interactive Range Input */}
-              <div className="relative h-8 flex items-center">
-                <div className="w-full flex items-center justify-between px-1 pointer-events-none">
-                  {Array.from({ length: tickCount }, (_, i) => {
-                    const isMajor = i % 9 === 0
-                    const frac = i / (tickCount - 1)
-                    const hr = 18 + frac * 4
-                    const active = Math.abs(hr - postingHour) <= 0.18
-                    return (
-                      <span
-                        key={i}
-                        className={`rounded-full transition-colors ${
-                          isMajor ? 'w-[2px] h-5' : 'w-[1.5px] h-2.5'
-                        }`}
-                        style={{
-                          background: active
-                            ? '#FFFFFF'
-                            : hr <= postingHour
-                            ? isMajor
-                              ? '#FFD166'
-                              : '#FF7B54'
-                            : 'rgba(255,255,255,0.35)',
-                        }}
-                      />
-                    )
-                  })}
-                </div>
-
-                <input
-                  ref={sliderRef}
-                  type="range"
-                  min={18}
-                  max={22}
-                  step={0.1}
-                  value={postingHour}
-                  onChange={(e) => setPostingHour(Number(e.target.value))}
-                  aria-label="Posting time between 6 PM and 10 PM"
-                  className="lp-range absolute inset-0 w-full h-full m-0"
-                />
-              </div>
-
-              {/* Hour labels */}
-              <div className="flex items-center justify-between mt-1 px-0.5">
-                {hourLabels.map((item) => (
+              {/* Clickable Hour Labels */}
+              <div className="flex items-center justify-between mt-1">
+                {axisLabels.map((pt) => (
                   <button
-                    key={item.hr}
+                    key={pt.hr}
                     type="button"
-                    onClick={() => setPostingHour(item.hr)}
-                    className={`text-[11px] font-semibold transition-colors cursor-pointer ${
-                      nearestHour === item.hr
-                        ? 'text-[#FF5E9C] font-bold'
-                        : 'text-white/65 hover:text-white'
+                    onClick={() => setSelectedHour(pt.hr)}
+                    className={`font-tabular text-[10px] font-semibold transition-colors cursor-pointer ${
+                      selectedHour === pt.hr
+                        ? 'text-[#C9FF1E]'
+                        : 'text-[#9CA3AF] hover:text-[#F5F5F5]'
                     }`}
                   >
-                    {item.label}
+                    {pt.label}
                   </button>
                 ))}
               </div>
             </div>
-          </div>
 
-          <p className="relative z-30 text-[11px] sm:text-xs text-white/65 mt-1 tracking-wide">
-            Sample Reel <span className="mx-1.5 text-white/35">•</span> Drag to explore reach
-          </p>
-        </div>
-      </main>
+            {/* Best time Row */}
+            <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-[#9CA3AF]">
+                <Clock className="w-4 h-4" />
+                Best time
+              </div>
+              <div className="relative inline-flex items-center">
+                <select
+                  value={selectedHour}
+                  onChange={(e) => setSelectedHour(Number(e.target.value))}
+                  className="appearance-none bg-transparent pr-5 text-xs font-bold text-[#F5F5F5] focus:outline-none cursor-pointer font-tabular"
+                  aria-label="Select best posting time"
+                >
+                  {FORECAST_POINTS.map((p) => (
+                    <option key={p.hr} value={p.hr} className="bg-[#111211] text-[#F5F5F5]">
+                      {p.timeLabel}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-[#9CA3AF] pointer-events-none absolute right-0" />
+              </div>
+            </div>
 
-      {/* Sleek Frosted Info Modal for Features / How it works / FAQ */}
-      {infoModal && MODAL_CONTENT[infoModal] && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={() => setInfoModal(null)}
-        >
-          <div
-            className="lp-glass-panel rounded-[26px] max-w-md w-full p-6 relative"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setInfoModal(null)}
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <h2 className="text-xl font-bold text-white mb-5">
-              {MODAL_CONTENT[infoModal].title}
-            </h2>
-            <div className="space-y-4">
-              {MODAL_CONTENT[infoModal].items.map(({ icon: Icon, heading, desc }) => (
-                <div key={heading} className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#FF6B2B]/25 to-[#EC4899]/25 border border-white/15 flex items-center justify-center shrink-0">
-                    <Icon className="w-4 h-4 text-[#FF85B3]" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-white">{heading}</div>
-                    <div className="text-xs text-white/65 leading-relaxed mt-0.5">{desc}</div>
-                  </div>
+            {/* AI caption Row */}
+            <div className="pt-3 border-t border-white/[0.08] space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
+                  <Sparkles className="w-3.5 h-3.5 text-[#C9FF1E]" />
+                  AI caption
                 </div>
-              ))}
+                <div className="flex items-center gap-2 text-[#9CA3AF]">
+                  <button
+                    type="button"
+                    onClick={handleCycleCaption}
+                    title="Shuffle caption"
+                    className="hover:text-[#C9FF1E] transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingCaption((v) => !v)}
+                    title="Edit caption"
+                    className={`transition-colors cursor-pointer ${
+                      isEditingCaption ? 'text-[#C9FF1E]' : 'hover:text-[#F5F5F5]'
+                    }`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyCaption}
+                    title="Copy caption"
+                    className="hover:text-[#C9FF1E] transition-colors cursor-pointer"
+                  >
+                    {copied ? (
+                      <Check className="w-3.5 h-3.5 text-[#C9FF1E]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {isEditingCaption ? (
+                <input
+                  type="text"
+                  value={customCaption}
+                  onChange={(e) => setCustomCaption(e.target.value)}
+                  onBlur={() => setIsEditingCaption(false)}
+                  onKeyDown={(e) => e.key === 'Enter' && setIsEditingCaption(false)}
+                  autoFocus
+                  className="w-full ip-well !rounded-lg px-2.5 py-1.5 text-xs"
+                />
+              ) : (
+                <p className="text-sm font-medium text-[#F5F5F5] leading-snug">
+                  {customCaption}
+                </p>
+              )}
             </div>
           </div>
         </div>
-      )}
+      </main>
     </div>
   )
 }

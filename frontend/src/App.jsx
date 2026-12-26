@@ -179,20 +179,16 @@ export default function App() {
 
   if (isOAuthSyncing) {
     return (
-      <div className="cockpit-canvas text-[#F8FAFC] flex items-center justify-center px-5">
-        <div className="caustic-layer" />
-        <div className="caustic-layer-b" />
-        <div className="relative z-10 liquid-glass p-9 max-w-sm w-full text-center flex flex-col items-center">
-          <InstaPulseLogo size="md" slash className="mb-6" />
-          <div className="w-12 h-12 rounded-full solar-ring flex items-center justify-center mb-4">
-            <div className="w-full h-full rounded-full bg-[#05050A] flex items-center justify-center">
-              <Loader2 className="w-5 h-5 text-[#00F5D4] animate-spin" />
+      <div className="ip-canvas text-[#F5F5F5] flex items-center justify-center px-5">
+        <div className="ip-card p-9 max-w-sm w-full text-center flex flex-col items-center">
+          <InstaPulseLogo size="md" className="mb-6" />
+          <div className="w-12 h-12 rounded-full ip-lime-ring flex items-center justify-center mb-4">
+            <div className="w-full h-full rounded-full bg-[#050605] flex items-center justify-center">
+              <Loader2 className="w-5 h-5 text-[#C9FF1E] animate-spin" />
             </div>
           </div>
-          <h2 className="font-display text-lg font-bold text-[#F8FAFC] mb-1">
-            Syncing Cockpit
-          </h2>
-          <p className="text-xs text-[#F8FAFC]/60">{syncMessage}</p>
+          <h2 className="text-lg font-bold text-[#F5F5F5] mb-1">Syncing Studio</h2>
+          <p className="text-xs text-[#9CA3AF]">{syncMessage}</p>
         </div>
       </div>
     )
@@ -214,10 +210,7 @@ export default function App() {
   }
 
   return (
-    <div className="cockpit-canvas text-[#F8FAFC] flex flex-col">
-      <div className="caustic-layer" />
-      <div className="caustic-layer-b" />
-
+    <div className="ip-canvas text-[#F5F5F5] flex flex-col">
       <div className="relative z-10 flex-1 flex flex-col">
         <TopKpiBar
           profile={session.profile}
