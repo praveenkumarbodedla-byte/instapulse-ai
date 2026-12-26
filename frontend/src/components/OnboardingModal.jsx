@@ -32,12 +32,13 @@ const FORECAST_POINTS = [
 
 const SAMPLE_CAPTIONS = [
   'Turn it up at 0:07.',
-  'Wait for the drop at 0:05. Save this mix.',
+  'Wait for the drop at 0:07. Save this mix.',
   'POV: midnight edits hit different.',
   'Bookmark this pacing trick for your next Reel.',
 ]
 
 const EQ_HEIGHTS = [10, 18, 28, 16, 36, 22, 42, 26, 18, 30, 14, 22, 12]
+const TRACK_DURATION = 24
 
 function formatDuration(sec) {
   const s = Math.max(0, Math.floor(sec))
@@ -58,10 +59,16 @@ export default function OnboardingModal({
   const [isEditingCaption, setIsEditingCaption] = useState(false)
   const [customCaption, setCustomCaption] = useState(SAMPLE_CAPTIONS[0])
   const [copied, setCopied] = useState(false)
-  const [isPlaying, setIsPlaying] = useState(true)
+
+  // Real audio player state
+  const audioRef = useRef(null)
+  const [isPlaying, setIsPlaying] = useState(false)
   const [isMuted, setIsMuted] = useState(false)
-  const [currentSec, setCurrentSec] = useState(6)
-  const [portraitOk, setPortraitOk] = useState(true)
+  const [currentSec, setCurrentSec] = useState(0)
+  const [duration, setDuration] = useState(TRACK_DURATION)
+  const [awaitingGesture, setAwaitingGesture] = useState(false)
+  const userPausedRef = useRef(false)
+
   const popupRef = useRef(null)
   const pollRef = useRef(null)
 
@@ -78,19 +85,118 @@ export default function OnboardingModal({
     }
   }, [isWaitingForOAuth])
 
-  // Gentle scrubber progression when playing
+  // Auto-start studio beat on mount; if browser blocks autoplay, unlock on first interaction.
   useEffect(() => {
-    if (!isPlaying) return
-    const timer = setInterval(() => {
-      setCurrentSec((s) => (s >= 24 ? 0 : +(s + 0.25).toFixed(2)))
-    }, 250)
-    return () => clearInterval(timer)
-  }, [isPlaying])
+    const audio = audioRef.current
+    if (!audio) return
+    audio.volume = 0.65
+
+    const tryPlay = () => {
+      if (userPausedRef.current) return
+      const promise = audio.play()
+      if (promise && typeof promise.then === 'function') {
+        promise
+          .then(() => {
+            setIsPlaying(true)
+            setAwaitingGesture(false)
+          })
+          .catch(() => {
+            setIsPlaying(false)
+            setAwaitingGesture(true)
+          })
+      }
+    }
+
+    tryPlay()
+
+    const unlock = () => {
+      if (userPausedRef.current) return
+      if (audio.paused) {
+        audio
+          .play()
+          .then(() => {
+            setIsPlaying(true)
+            setAwaitingGesture(false)
+          })
+          .catch(() => {})
+      }
+    }
+
+    window.addEventListener('pointerdown', unlock, { once: true })
+    window.addEventListener('keydown', unlock, { once: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [])
+
+  // Keep scrubber synced smoothly while playing
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    const onTime = () => setCurrentSec(audio.currentTime)
+    const onLoaded = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration)
+      }
+    }
+    const onPlay = () => {
+      setIsPlaying(true)
+      setAwaitingGesture(false)
+    }
+    const onPause = () => setIsPlaying(false)
+
+    audio.addEventListener('timeupdate', onTime)
+    audio.addEventListener('loadedmetadata', onLoaded)
+    audio.addEventListener('play', onPlay)
+    audio.addEventListener('pause', onPause)
+    return () => {
+      audio.removeEventListener('timeupdate', onTime)
+      audio.removeEventListener('loadedmetadata', onLoaded)
+      audio.removeEventListener('play', onPlay)
+      audio.removeEventListener('pause', onPause)
+    }
+  }, [])
+
+  const handleTogglePlay = () => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (audio.paused) {
+      userPausedRef.current = false
+      audio
+        .play()
+        .then(() => {
+          setIsPlaying(true)
+          setAwaitingGesture(false)
+        })
+        .catch(() => {})
+    } else {
+      userPausedRef.current = true
+      audio.pause()
+      setIsPlaying(false)
+    }
+  }
+
+  const handleSeek = (val) => {
+    const audio = audioRef.current
+    setCurrentSec(val)
+    if (audio) {
+      audio.currentTime = val
+    }
+  }
+
+  const handleToggleMute = () => {
+    const audio = audioRef.current
+    const next = !isMuted
+    setIsMuted(next)
+    if (audio) {
+      audio.muted = next
+    }
+  }
 
   const activePoint =
     FORECAST_POINTS.find((p) => p.hr === selectedHour) || FORECAST_POINTS[6]
 
-  // Compute SVG sparkline paths (viewBox 260 x 88)
   const chart = useMemo(() => {
     const w = 260
     const padX = 6
@@ -190,17 +296,79 @@ export default function OnboardingModal({
   const axisLabels = FORECAST_POINTS.filter((p) => p.hr % 2 === 0)
 
   return (
-    <div className="ip-canvas min-h-screen lg:h-screen flex flex-col justify-between overflow-hidden px-5 sm:px-10 lg:px-14 pt-6 pb-4">
+    <div className="ip-canvas bg-[#000000] min-h-screen lg:h-screen flex flex-col justify-between overflow-hidden px-5 sm:px-10 lg:px-14 pt-6 pb-4 relative">
+      {/* Real Looping Studio Beat Audio (Drop hits right at 0:07) */}
+      <audio
+        ref={audioRef}
+        src="/instapulse-beat.wav"
+        loop
+        preload="auto"
+        playsInline
+        muted={isMuted}
+      />
+
+      {/* Full-Height Centered Hero Portrait (User's Exact Image — Big Top to Bottom) */}
+      <div
+        className="pointer-events-none hidden lg:flex absolute inset-0 items-center justify-center z-0 overflow-hidden"
+        aria-hidden="true"
+      >
+        <div className="relative h-full w-full flex items-center justify-center">
+          <img
+            src="/hero-creator.jpg"
+            alt=""
+            className="h-full w-auto max-w-none object-contain object-center select-none"
+            style={{
+              WebkitMaskImage:
+                'linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%)',
+              maskImage:
+                'linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%)',
+            }}
+          />
+          {/* Subtle lime equalizer flanks */}
+          <div className="flex items-center gap-[4px] absolute left-[28%] bottom-[42%] h-12">
+            {EQ_HEIGHTS.slice(0, 9).map((h, i) => (
+              <span
+                key={`eq-l-${i}`}
+                style={{ height: `${h}px`, animationDelay: `${i * 0.08}s` }}
+                className={`w-[2px] rounded-full bg-[#C9FF1E]/85 eq-bar ${
+                  isPlaying && !isMuted ? '' : 'eq-bar-paused'
+                }`}
+              />
+            ))}
+          </div>
+          <div className="flex items-center gap-[4px] absolute right-[28%] bottom-[42%] h-12">
+            {EQ_HEIGHTS.slice(3).map((h, i) => (
+              <span
+                key={`eq-r-${i}`}
+                style={{ height: `${h}px`, animationDelay: `${i * 0.1}s` }}
+                className={`w-[2px] rounded-full bg-[#C9FF1E]/85 eq-bar ${
+                  isPlaying && !isMuted ? '' : 'eq-bar-paused'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* Top Minimal Brand Logo */}
-      <header className="relative z-30 max-w-[1380px] w-full mx-auto flex items-center justify-between">
+      <header className="relative z-30 max-w-[1400px] w-full mx-auto flex items-center justify-between">
         <InstaPulseLogo size="md" />
+        {awaitingGesture && (
+          <button
+            type="button"
+            onClick={handleTogglePlay}
+            className="ip-lime-badge px-3.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#C9FF1E]/22 transition-colors"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            Tap to start beat
+          </button>
+        )}
       </header>
 
       {/* Main 3-Zone Editorial Stage */}
-      <main className="relative z-10 max-w-[1380px] w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
+      <main className="relative z-10 max-w-[1400px] w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
         {/* LEFT COLUMN — Monumental Headline + Acid-Lime CTA */}
-        <div className="lg:col-span-4 z-20 flex flex-col items-start animate-rise pt-6 lg:pt-0">
-          {/* Eyebrow */}
+        <div className="lg:col-span-4 z-20 flex flex-col items-start animate-rise pt-4 lg:pt-0">
           <div className="inline-flex items-center gap-2.5 mb-5">
             <span className="inline-flex items-end gap-[2.5px] h-3.5" aria-hidden="true">
               <span className="w-[3px] h-2 rounded-full bg-[#C9FF1E]" />
@@ -212,19 +380,16 @@ export default function OnboardingModal({
             </span>
           </div>
 
-          {/* Stacked Condensed Display Headline */}
-          <h1 className="font-display uppercase text-[68px] sm:text-[84px] xl:text-[98px] leading-[0.9] tracking-[0.005em] mb-6">
+          <h1 className="font-display uppercase text-[68px] sm:text-[84px] xl:text-[98px] leading-[0.9] tracking-[0.005em] mb-6 drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)]">
             <span className="block text-[#F5F5F5]">STOP THE</span>
             <span className="block text-[#C9FF1E]">SCROLL.</span>
           </h1>
 
-          {/* Subtitle */}
-          <p className="text-sm sm:text-base text-[#9CA3AF] max-w-[300px] leading-relaxed mb-8">
+          <p className="text-sm sm:text-base text-[#D1D5DB] max-w-[300px] leading-relaxed mb-8 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)]">
             Predict your Reel&apos;s reach, find the best time to post and write a caption that
             fits.
           </p>
 
-          {/* Waiting / Error */}
           {isWaitingForOAuth && (
             <div className="mb-4 inline-flex items-center gap-3 ip-card !rounded-full px-4 py-2 text-xs">
               <Loader2 className="w-3.5 h-3.5 text-[#C9FF1E] animate-spin" />
@@ -245,7 +410,6 @@ export default function OnboardingModal({
             </div>
           )}
 
-          {/* Solid Acid-Lime Pill CTA */}
           <button
             onClick={handleConnect}
             disabled={oauthLoading || isLoading || isWaitingForOAuth}
@@ -266,117 +430,18 @@ export default function OnboardingModal({
           </button>
         </div>
 
-        {/* CENTER COLUMN — Solid Acid-Lime Halo Circle + Monochrome Headphones Portrait + Floating Scrubber */}
-        <div className="lg:col-span-5 relative flex items-end justify-center self-end min-h-[380px] sm:min-h-[480px] lg:h-full">
-          {/* Acid-Lime Halo Circle */}
-          <div
-            className="pointer-events-none absolute top-[6%] sm:top-[5%] left-1/2 -translate-x-1/2 w-[300px] h-[300px] sm:w-[390px] sm:h-[390px] xl:w-[420px] xl:h-[420px] rounded-full bg-[#C9FF1E] z-0"
-            aria-hidden="true"
+        {/* CENTER SPACER (shows mobile portrait on small screens) */}
+        <div className="lg:col-span-5 flex flex-col items-center justify-end relative">
+          <img
+            src="/hero-creator.jpg"
+            alt="Creator listening to music in monochrome editorial style"
+            className="lg:hidden w-full max-w-[400px] h-auto object-contain rounded-2xl"
           />
-
-          {/* Subtle Left Lime Equalizer Bars */}
-          <div
-            className="pointer-events-none hidden sm:flex items-center gap-[4px] absolute left-[-4%] bottom-[38%] z-10 h-12"
-            aria-hidden="true"
-          >
-            {EQ_HEIGHTS.slice(0, 10).map((h, i) => (
-              <span
-                key={`l-${i}`}
-                style={{
-                  height: `${h}px`,
-                  animationDelay: `${i * 0.08}s`,
-                }}
-                className={`w-[2px] rounded-full bg-[#C9FF1E]/85 eq-bar ${
-                  isPlaying && !isMuted ? '' : 'eq-bar-paused'
-                }`}
-              />
-            ))}
-          </div>
-
-          {/* Subtle Right Lime Equalizer Bars */}
-          <div
-            className="pointer-events-none hidden sm:flex items-center gap-[4px] absolute right-[-4%] bottom-[38%] z-10 h-12"
-            aria-hidden="true"
-          >
-            {EQ_HEIGHTS.slice(2).map((h, i) => (
-              <span
-                key={`r-${i}`}
-                style={{
-                  height: `${h}px`,
-                  animationDelay: `${i * 0.1}s`,
-                }}
-                className={`w-[2px] rounded-full bg-[#C9FF1E]/85 eq-bar ${
-                  isPlaying && !isMuted ? '' : 'eq-bar-paused'
-                }`}
-              />
-            ))}
-          </div>
-
-          {/* Monochrome Headphones Creator Portrait (Transparent PNG Cutout) */}
-          {portraitOk && (
-            <div className="relative z-10 w-[330px] sm:w-[450px] xl:w-[495px] h-[400px] sm:h-[540px] xl:h-[590px] flex items-end justify-center pointer-events-none">
-              <img
-                src="/hero-creator.png"
-                alt="Creator listening to music in monochrome editorial style"
-                onError={() => setPortraitOk(false)}
-                className="w-full h-full object-contain object-bottom"
-              />
-            </div>
-          )}
-
-          {/* Bottom Floating Audio / Reel Scrubber Bar */}
-          <div className="ip-card-glass !rounded-full absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-[440px] px-3 py-2 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setIsPlaying((v) => !v)}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="w-9 h-9 rounded-full bg-[#F5F5F5] text-[#050605] flex items-center justify-center shrink-0 hover:scale-105 transition-transform cursor-pointer"
-            >
-              {isPlaying ? (
-                <Pause className="w-4 h-4 fill-[#050605]" />
-              ) : (
-                <Play className="w-4 h-4 fill-[#050605] ml-0.5" />
-              )}
-            </button>
-
-            <div className="relative flex-1 h-5 flex items-center">
-              <div className="w-full h-[3px] rounded-full bg-white/20 overflow-hidden">
-                <div
-                  className="h-full bg-[#C9FF1E]"
-                  style={{ width: `${(currentSec / 24) * 100}%` }}
-                />
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={24}
-                step={0.25}
-                value={currentSec}
-                onChange={(e) => setCurrentSec(Number(e.target.value))}
-                aria-label="Reel timeline"
-                className="ip-range absolute inset-0 w-full h-full m-0"
-              />
-            </div>
-
-            <span className="font-tabular text-xs font-medium text-[#F5F5F5]/85 whitespace-nowrap">
-              {formatDuration(currentSec)} / 0:24
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setIsMuted((v) => !v)}
-              aria-label={isMuted ? 'Unmute' : 'Mute'}
-              className="text-[#F5F5F5]/75 hover:text-[#F5F5F5] transition-colors pr-1 cursor-pointer"
-            >
-              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-          </div>
         </div>
 
         {/* RIGHT COLUMN — Floating "Reel forecast" Card */}
-        <div className="lg:col-span-3 z-20 flex justify-center lg:justify-end animate-rise-delay pb-4 lg:pb-0">
+        <div className="lg:col-span-3 z-20 flex justify-center lg:justify-end animate-rise-delay pb-20 lg:pb-0">
           <div className="ip-card w-full max-w-[330px] p-5 space-y-4">
-            {/* Header */}
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F5]">
                 <Clapperboard className="w-4.5 h-4.5 text-[#F5F5F5]" />
@@ -387,7 +452,6 @@ export default function OnboardingModal({
               </span>
             </div>
 
-            {/* Predicted Reach */}
             <div>
               <div className="text-xs text-[#9CA3AF] mb-1">Predicted reach</div>
               <div className="font-tabular text-[40px] leading-none font-bold text-[#F5F5F5] tracking-tight">
@@ -395,7 +459,6 @@ export default function OnboardingModal({
               </div>
             </div>
 
-            {/* Acid-Lime Sparkline Area Chart */}
             <div>
               <svg viewBox="0 0 260 88" className="w-full h-[94px] overflow-visible">
                 <defs>
@@ -405,7 +468,6 @@ export default function OnboardingModal({
                   </linearGradient>
                 </defs>
 
-                {/* Horizontal dashed grid */}
                 {[22, 42, 62, 78].map((gy) => (
                   <line
                     key={gy}
@@ -419,7 +481,6 @@ export default function OnboardingModal({
                   />
                 ))}
 
-                {/* Active vertical crosshair */}
                 <line
                   x1={chart.active.x}
                   y1={chart.active.y}
@@ -440,7 +501,6 @@ export default function OnboardingModal({
                   strokeLinejoin="round"
                 />
 
-                {/* Glowing active point */}
                 <circle
                   cx={chart.active.x}
                   cy={chart.active.y}
@@ -457,7 +517,6 @@ export default function OnboardingModal({
                 />
               </svg>
 
-              {/* Clickable Hour Labels */}
               <div className="flex items-center justify-between mt-1">
                 {axisLabels.map((pt) => (
                   <button
@@ -476,7 +535,6 @@ export default function OnboardingModal({
               </div>
             </div>
 
-            {/* Best time Row */}
             <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs text-[#9CA3AF]">
                 <Clock className="w-4 h-4" />
@@ -499,7 +557,6 @@ export default function OnboardingModal({
               </div>
             </div>
 
-            {/* AI caption Row */}
             <div className="pt-3 border-t border-white/[0.08] space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
@@ -559,6 +616,54 @@ export default function OnboardingModal({
           </div>
         </div>
       </main>
+
+      {/* Bottom Floating Real Audio Scrubber Bar */}
+      <div className="ip-card-glass !rounded-full fixed bottom-5 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-[460px] px-3 py-2 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={handleTogglePlay}
+          aria-label={isPlaying ? 'Pause music' : 'Play music'}
+          className="w-9 h-9 rounded-full bg-[#F5F5F5] text-[#050605] flex items-center justify-center shrink-0 hover:scale-105 transition-transform cursor-pointer"
+        >
+          {isPlaying ? (
+            <Pause className="w-4 h-4 fill-[#050605]" />
+          ) : (
+            <Play className="w-4 h-4 fill-[#050605] ml-0.5" />
+          )}
+        </button>
+
+        <div className="relative flex-1 h-5 flex items-center">
+          <div className="w-full h-[3px] rounded-full bg-white/20 overflow-hidden">
+            <div
+              className="h-full bg-[#C9FF1E]"
+              style={{ width: `${(currentSec / Math.max(duration, 1)) * 100}%` }}
+            />
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={duration}
+            step={0.1}
+            value={currentSec}
+            onChange={(e) => handleSeek(Number(e.target.value))}
+            aria-label="Seek music timeline"
+            className="ip-range absolute inset-0 w-full h-full m-0"
+          />
+        </div>
+
+        <span className="font-tabular text-xs font-medium text-[#F5F5F5]/90 whitespace-nowrap">
+          {formatDuration(currentSec)} / {formatDuration(duration)}
+        </span>
+
+        <button
+          type="button"
+          onClick={handleToggleMute}
+          aria-label={isMuted ? 'Unmute music' : 'Mute music'}
+          className="text-[#F5F5F5]/80 hover:text-[#C9FF1E] transition-colors pr-1 cursor-pointer"
+        >
+          {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+      </div>
     </div>
   )
 }
