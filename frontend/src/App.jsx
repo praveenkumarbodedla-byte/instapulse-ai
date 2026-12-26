@@ -179,18 +179,21 @@ export default function App() {
 
   if (isOAuthSyncing) {
     return (
-      <div className="min-h-screen studio-canvas text-white flex items-center justify-center px-5">
-        <div className="studio-card p-8 sm:p-10 max-w-md w-full text-center flex flex-col items-center">
+      <div className="aurora-canvas text-white flex items-center justify-center px-5">
+        <div className="aurora-orb aurora-orb-orange" />
+        <div className="aurora-orb aurora-orb-pink" />
+        <div className="aurora-orb aurora-orb-purple" />
+        <div className="relative z-10 glass-card p-9 max-w-sm w-full text-center flex flex-col items-center">
           <InstaPulseLogo size="md" stacked className="mb-6" />
-          <div className="w-12 h-12 rounded-full ig-story-ring flex items-center justify-center mb-5">
-            <div className="w-full h-full rounded-full bg-[#09090B] flex items-center justify-center">
+          <div className="w-12 h-12 rounded-full ig-story-ring flex items-center justify-center mb-4">
+            <div className="w-full h-full rounded-full bg-[#07060E] flex items-center justify-center">
               <Loader2 className="w-5 h-5 text-white animate-spin" />
             </div>
           </div>
-          <h2 className="font-display text-lg font-bold text-white mb-2">
-            Preparing Your Studio
+          <h2 className="font-display text-lg font-bold text-white mb-1">
+            Syncing Studio
           </h2>
-          <p className="text-xs text-zinc-400 leading-relaxed">{syncMessage}</p>
+          <p className="text-xs text-zinc-400">{syncMessage}</p>
         </div>
       </div>
     )
@@ -212,36 +215,43 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen studio-canvas text-zinc-100 flex flex-col">
-      <TopKpiBar
-        profile={session.profile}
-        activeView={activeView}
-        onChangeView={setActiveView}
-        isRefreshing={isRefreshing}
-        onManualRefresh={() =>
-          runSilentRefresh(
-            session.profile.ig_user_id,
-            localStorage.getItem(STORAGE_TOKEN_KEY) || '',
-            localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || '',
-            { isAutoLoad: false, showOverlay: false }
-          )
-        }
-        onDisconnect={handleDisconnect}
-      />
+    <div className="aurora-canvas text-white flex flex-col">
+      <div className="aurora-orb aurora-orb-orange" />
+      <div className="aurora-orb aurora-orb-pink" />
+      <div className="aurora-orb aurora-orb-purple" />
+      <div className="aurora-orb aurora-orb-indigo" />
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
-        {error && (
-          <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-100">
-            {error}
-          </div>
-        )}
+      <div className="relative z-10 flex-1 flex flex-col">
+        <TopKpiBar
+          profile={session.profile}
+          activeView={activeView}
+          onChangeView={setActiveView}
+          isRefreshing={isRefreshing}
+          onManualRefresh={() =>
+            runSilentRefresh(
+              session.profile.ig_user_id,
+              localStorage.getItem(STORAGE_TOKEN_KEY) || '',
+              localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || '',
+              { isAutoLoad: false, showOverlay: false }
+            )
+          }
+          onDisconnect={handleDisconnect}
+        />
 
-        {activeView === 'analytics' ? (
-          <AnalyticsView analytics={session.analytics} />
-        ) : (
-          <CoPilotView profile={session.profile} keywords={session.keywords} />
-        )}
-      </main>
+        <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6">
+          {error && (
+            <div className="mb-5 rounded-2xl border border-rose-500/40 bg-rose-500/15 backdrop-blur-xl px-4 py-3 text-xs text-rose-100">
+              {error}
+            </div>
+          )}
+
+          {activeView === 'analytics' ? (
+            <AnalyticsView profile={session.profile} analytics={session.analytics} />
+          ) : (
+            <CoPilotView profile={session.profile} keywords={session.keywords} />
+          )}
+        </main>
+      </div>
     </div>
   )
 }

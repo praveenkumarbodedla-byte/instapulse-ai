@@ -40,11 +40,10 @@ export default function InstaPulseLogo({ size = 'md', stacked = false, className
       >
         <defs>
           <linearGradient id={gradId} x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#f09433" />
-            <stop offset="25%" stopColor="#e6683c" />
-            <stop offset="50%" stopColor="#dc2743" />
-            <stop offset="75%" stopColor="#cc2366" />
-            <stop offset="100%" stopColor="#bc1888" />
+            <stop offset="0%" stopColor="#F58529" />
+            <stop offset="35%" stopColor="#DD2A7B" />
+            <stop offset="70%" stopColor="#8134AF" />
+            <stop offset="100%" stopColor="#515BD4" />
           </linearGradient>
           <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">
             <feGaussianBlur stdDeviation="1.15" result="blur" />
@@ -95,7 +94,7 @@ export default function InstaPulseLogo({ size = 'md', stacked = false, className
 
       <div className={`flex items-center ${stacked ? 'gap-2.5' : 'gap-2'}`}>
         <span className={wordmarkClass}>InstaPulse</span>
-        <span className={badgeClass}>AI Studio</span>
+        <span className={badgeClass}>Studio</span>
       </div>
     </div>
   )
