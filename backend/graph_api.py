@@ -401,7 +401,15 @@ def fetch_live_instagram_data(
 
     posts_df = pd.DataFrame(rows)
     if not posts_df.empty:
-        posts_df["timestamp"] = pd.to_datetime(posts_df["timestamp"], errors="coerce")
+        try:
+            from zoneinfo import ZoneInfo
+
+            ist_tz = ZoneInfo("Asia/Kolkata")
+        except Exception:
+            ist_tz = timezone(timedelta(hours=5, minutes=30))
+        posts_df["timestamp"] = pd.to_datetime(
+            posts_df["timestamp"], errors="coerce", utc=True
+        ).dt.tz_convert(ist_tz)
 
     active_hours = _fetch_audience_active_hours(ig_user_id, access_token)
     return profile, posts_df, active_hours

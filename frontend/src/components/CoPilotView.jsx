@@ -55,14 +55,19 @@ export default function CoPilotView({ profile, keywords }) {
         media_type: mediaType,
         day_of_week: dayOfWeek,
         post_hour: postHour,
-        follower_count: profile.follower_count,
-        account_multiplier: profile.account_multiplier,
+        follower_count: Math.max(Number(profile.follower_count || 0), 1),
+        account_multiplier: Number(profile.account_multiplier || 1.0),
         target_keywords: keywords,
         optimize: true,
       })
       setResult({ ...data, originalDraft: draftCaption })
     } catch (err) {
-      setError(err.message || 'Caption Studio is busy. Try again shortly.')
+      const msg =
+        err?.response?.data?.detail?.[0]?.msg ||
+        (typeof err?.response?.data?.detail === 'string' ? err.response.data.detail : '') ||
+        (typeof err?.message === 'string' && err.message !== '[object Object]' ? err.message : '') ||
+        'Optimization failed. Please try again.'
+      setError(msg)
     } finally {
       setIsRunning(false)
     }

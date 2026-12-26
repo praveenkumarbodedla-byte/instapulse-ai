@@ -4,10 +4,26 @@ const API_BASE_URL = (
   'https://instapulse-ai.onrender.com'
 ).replace(/\/+$/, '')
 
+function extractErrorMessage(data, fallback) {
+  const detail = data?.detail
+  if (typeof detail === 'string' && detail.trim()) return detail
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0]
+    if (typeof first === 'string') return first
+    if (first && typeof first.msg === 'string') return first.msg
+  }
+  if (detail && typeof detail === 'object' && typeof detail.message === 'string') {
+    return detail.message
+  }
+  if (typeof data?.message === 'string' && data.message.trim()) return data.message
+  return fallback
+}
+
 async function handleResponse(res) {
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const err = new Error(data?.detail || `Request failed with status ${res.status}`)
+    const msg = extractErrorMessage(data, `Request failed with status ${res.status}`)
+    const err = new Error(msg)
     err.status = res.status
     throw err
   }

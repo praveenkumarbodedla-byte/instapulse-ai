@@ -2,8 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+try:
+    from zoneinfo import ZoneInfo
+
+    IST_TZ = ZoneInfo("Asia/Kolkata")
+except Exception:
+    IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def to_ist_series(values: Any) -> pd.Series:
+    """Parse UTC/ISO timestamps and convert them cleanly to Asia/Kolkata (IST, UTC+5:30)."""
+    series = values if isinstance(values, pd.Series) else pd.Series(values)
+    dt = pd.to_datetime(series, errors="coerce", utc=True)
+    return dt.dt.tz_convert(IST_TZ)
 
 import joblib
 import numpy as np
@@ -269,7 +283,7 @@ def compute_shap_importances(
     rows: List[Dict[str, float]] = []
     if posts_df is not None and not posts_df.empty:
         sample_df = posts_df.head(60).copy()
-        timestamps = pd.to_datetime(sample_df.get("timestamp"), errors="coerce")
+        timestamps = to_ist_series(sample_df.get("timestamp"))
         for idx, r in sample_df.iterrows():
             ts = timestamps.loc[idx] if idx in timestamps.index else pd.NaT
             day_name = str(ts.day_name()) if pd.notna(ts) else "Wednesday"

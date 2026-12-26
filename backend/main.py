@@ -34,6 +34,7 @@ from ml_engine import (
     get_feature_importances,
     load_ml_artifacts,
     predict_post_performance,
+    to_ist_series,
 )
 
 DAY_ORDER = [
@@ -85,13 +86,17 @@ class SessionRefreshRequest(BaseModel):
 
 class SimulateAndOptimizeRequest(BaseModel):
     ig_user_id: Optional[str] = None
-    draft_caption: str = Field("", description="Draft Instagram caption")
+    draft_caption: Optional[str] = Field(None, description="Draft Instagram caption")
+    caption: Optional[str] = Field(None, description="Alias for draft_caption")
     media_type: str = Field("reel", description="reel, carousel, or image")
-    day_of_week: str = Field("Wednesday", description="Monday..Sunday")
-    post_hour: int = Field(18, ge=0, le=23)
-    follower_count: Optional[int] = Field(None, ge=1)
+    day_of_week: Optional[str] = Field(None, description="Monday..Sunday")
+    day: Optional[str] = Field(None, description="Alias for day_of_week")
+    post_hour: Optional[int] = Field(None, ge=0, le=23)
+    hour: Optional[int] = Field(None, ge=0, le=23)
+    follower_count: Optional[int] = Field(None, ge=0)
     account_multiplier: Optional[float] = Field(None, ge=0.4, le=3.0)
     target_keywords: Optional[List[str]] = None
+    top_keywords: Optional[List[str]] = None
     gemini_api_key: str = ""
     optimize: bool = True
 
@@ -194,7 +199,7 @@ def _build_analytics_payload(
             "recent_posts": [],
         }
 
-    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+    df["timestamp"] = to_ist_series(df["timestamp"])
     df["interactions"] = df["likes"] + df["comments"] + df["saves"] + df.get("shares", 0)
     safe_followers = max(int(follower_count), 1)
     df["engagement_rate"] = (df["interactions"] / safe_followers) * 100.0
@@ -523,37 +528,36 @@ def session_refresh(payload: SessionRefreshRequest) -> Dict[str, Any]:
 def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]:
     model, model_features, tfidf = load_ml_artifacts()
 
+    resolved_caption = str(payload.draft_caption if payload.draft_caption is not None else (payload.caption or ""))
+    resolved_day = str(payload.day_of_week or payload.day or "Wednesday")
+    resolved_hour = int(payload.post_hour if payload.post_hour is not None else (payload.hour if payload.hour is not None else 18))
+
     follower_count = payload.follower_count
     account_multiplier = payload.account_multiplier
-    keywords = list(payload.target_keywords or [])
+    keywords = list(payload.target_keywords or payload.top_keywords or [])
 
     if payload.ig_user_id:
         user_rec = get_user_session(payload.ig_user_id)
         if user_rec:
             if follower_count is None:
-                follower_count = int(user_rec["follower_count"])
+                follower_count = int(user_rec["follower_count"] or 0)
             if account_multiplier is None:
-                account_multiplier = float(user_rec["account_multiplier"])
+                account_multiplier = float(user_rec["account_multiplier"] or 1.0)
         if not keywords:
             posts_df = load_user_posts(payload.ig_user_id)
             keywords = extract_personal_keywords(posts_df, tfidf, top_n=8)
 
-    if not follower_count:
-        raise HTTPException(
-            status_code=400,
-            detail="A connected Instagram session or explicit follower_count is required.",
-        )
-
-    follower_count = int(follower_count)
+    # Support brand-new accounts with 0 followers cleanly without throwing a 422/400.
+    follower_count = max(int(follower_count or 0), 1000)
     account_multiplier = float(account_multiplier or 1.0)
     if not keywords:
         keywords = extract_personal_keywords(pd.DataFrame(), tfidf, top_n=8)
 
     before = predict_post_performance(
-        caption=payload.draft_caption,
+        caption=resolved_caption,
         media_type=payload.media_type,
-        day_of_week=payload.day_of_week,
-        post_hour=payload.post_hour,
+        day_of_week=resolved_day,
+        post_hour=resolved_hour,
         follower_count=follower_count,
         account_multiplier=account_multiplier,
         target_keywords=keywords,
@@ -568,6 +572,11 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
             "optimization": None,
             "lift": None,
             "signal_diff": [],
+            "improvements": [],
+            "optimized_caption": "",
+            "original_reach": before["reach"],
+            "optimized_reach": before["reach"],
+            "lift_percentage": 0.0,
             "model_flat_note": False,
             "target_keywords": keywords,
         }
@@ -578,12 +587,12 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
 
     try:
         opt = optimize_caption_closed_loop(
-            draft_caption=payload.draft_caption,
+            draft_caption=resolved_caption,
             media_type=payload.media_type,
             target_keywords=keywords,
             gemini_api_key=resolved_gemini_key,
-            day_of_week=payload.day_of_week,
-            post_hour=payload.post_hour,
+            day_of_week=resolved_day,
+            post_hour=resolved_hour,
         )
     except Exception as exc:
         print(f"DEBUG /api/simulate-and-optimize error: {exc}", flush=True)
@@ -595,8 +604,8 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
     after = predict_post_performance(
         caption=opt["caption"],
         media_type=payload.media_type,
-        day_of_week=payload.day_of_week,
-        post_hour=payload.post_hour,
+        day_of_week=resolved_day,
+        post_hour=resolved_hour,
         follower_count=follower_count,
         account_multiplier=account_multiplier,
         target_keywords=keywords,
@@ -606,7 +615,7 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
 
     bf = before["features"]
     af = after["features"]
-    before_kw_hits = sum(1 for kw in keywords if kw.lower() in payload.draft_caption.lower())
+    before_kw_hits = sum(1 for kw in keywords if kw.lower() in resolved_caption.lower())
     after_kw_hits = sum(1 for kw in keywords if kw.lower() in opt["caption"].lower())
 
     signal_diff = [
@@ -642,14 +651,27 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
         },
     ]
 
+    improvements = [
+        f"{s['signal']}: {s['before']} -> {s['after']}"
+        for s in signal_diff
+        if s["improved"]
+    ]
+
+    reach_pct = _pct_delta(before["reach"], after["reach"])
+    content_score_pct = _pct_delta(before["content_score"], after["content_score"])
     model_flat_note = abs(after["raw_prediction"] - before["raw_prediction"]) < 1e-9
 
     return {
         "before": before,
         "after": after,
         "optimization": opt,
+        "optimized_caption": opt["caption"],
+        "original_reach": before["reach"],
+        "optimized_reach": after["reach"],
+        "lift_percentage": reach_pct if reach_pct > 0 else content_score_pct,
+        "improvements": improvements,
         "lift": {
-            "reach_pct": _pct_delta(before["reach"], after["reach"]),
+            "reach_pct": reach_pct,
             "interactions_pct": _pct_delta(before["interactions"], after["interactions"]),
             "likes_plus_saves_pct": _pct_delta(
                 before["likes_plus_saves"], after["likes_plus_saves"]
@@ -658,7 +680,7 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
                 before["engagement_rate"], after["engagement_rate"]
             ),
             "content_score_delta": int(after["content_score"] - before["content_score"]),
-            "content_score_pct": _pct_delta(before["content_score"], after["content_score"]),
+            "content_score_pct": content_score_pct,
         },
         "signal_diff": signal_diff,
         "model_flat_note": model_flat_note,
