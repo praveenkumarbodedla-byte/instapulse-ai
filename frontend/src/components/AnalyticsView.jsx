@@ -32,14 +32,42 @@ function bucketHourToSlot(hr) {
   return 21
 }
 
-function getLimeHeatBg(value, minVal, maxVal, count) {
-  if (!count || count <= 0) return 'rgba(255, 255, 255, 0.035)'
+function getHeatStyle(value, minVal, maxVal, count) {
+  if (!count || count <= 0) {
+    return {
+      background: 'rgba(255, 255, 255, 0.03)',
+      boxShadow: 'none',
+      borderColor: 'rgba(255, 255, 255, 0.06)',
+    }
+  }
   const range = Math.max(maxVal - minVal, 1)
   const norm = Math.max(0, Math.min(1, (value - minVal) / range))
-  if (norm < 0.25) return 'rgba(201, 255, 30, 0.16)'
-  if (norm < 0.5) return 'rgba(201, 255, 30, 0.36)'
-  if (norm < 0.78) return 'rgba(201, 255, 30, 0.65)'
-  return '#C9FF1E'
+  if (norm < 0.25) {
+    return {
+      background: 'rgba(198, 255, 0, 0.22)',
+      boxShadow: '0 0 10px rgba(198, 255, 0, 0.12)',
+      borderColor: 'rgba(198, 255, 0, 0.28)',
+    }
+  }
+  if (norm < 0.55) {
+    return {
+      background: 'rgba(198, 255, 0, 0.48)',
+      boxShadow: '0 0 14px rgba(198, 255, 0, 0.25)',
+      borderColor: 'rgba(198, 255, 0, 0.45)',
+    }
+  }
+  if (norm < 0.82) {
+    return {
+      background: 'rgba(198, 255, 0, 0.78)',
+      boxShadow: '0 0 18px rgba(198, 255, 0, 0.38)',
+      borderColor: 'rgba(212, 255, 0, 0.7)',
+    }
+  }
+  return {
+    background: '#C6FF00',
+    boxShadow: '0 0 22px rgba(198, 255, 0, 0.58), inset 0 1px 0 rgba(255,255,255,0.6)',
+    borderColor: '#E4FF66',
+  }
 }
 
 function cleanDriverLabel(label) {
@@ -48,6 +76,73 @@ function cleanDriverLabel(label) {
     .replace(/^Post Datetime\s*/i, 'Time Slot ')
     .replace(/^Post Date\s*/i, 'Date ')
     .replace(/Account Id/i, 'Account Profile')
+}
+
+function MiniSparkline({ id, points = '2,28 18,22 34,24 50,15 66,18 82,8 96,10' }) {
+  const area = `M ${points.split(' ')[0]} L ${points} L 96,34 L 2,34 Z`
+  const last = points.split(' ').pop().split(',')
+  return (
+    <svg viewBox="0 0 100 36" className="w-24 h-10 overflow-visible shrink-0">
+      <defs>
+        <linearGradient id={id} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#D4FF00" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="#D4FF00" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${id})`} />
+      <polyline
+        points={points}
+        fill="none"
+        stroke="#D4FF00"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle
+        cx={last[0]}
+        cy={last[1]}
+        r="3"
+        fill="#050605"
+        stroke="#D4FF00"
+        strokeWidth="2"
+        style={{ filter: 'drop-shadow(0 0 5px #D4FF00)' }}
+      />
+    </svg>
+  )
+}
+
+function MiniRadialRing({ pct = 0 }) {
+  const clamped = Math.max(0, Math.min(100, pct))
+  const r = 17
+  const c = 2 * Math.PI * r
+  const offset = c * (1 - clamped / 100)
+  return (
+    <svg viewBox="0 0 44 44" className="w-12 h-12 shrink-0 -rotate-90">
+      <circle
+        cx="22"
+        cy="22"
+        r={r}
+        fill="none"
+        stroke="rgba(255,255,255,0.08)"
+        strokeWidth="3.5"
+      />
+      <circle
+        cx="22"
+        cy="22"
+        r={r}
+        fill="none"
+        stroke="#D4FF00"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={offset}
+        style={{
+          filter: 'drop-shadow(0 0 6px rgba(212,255,0,0.6))',
+          transition: 'stroke-dashoffset 0.8s cubic-bezier(0.16,1,0.3,1)',
+        }}
+      />
+    </svg>
+  )
 }
 
 export default function AnalyticsView({ profile, analytics }) {
@@ -62,6 +157,11 @@ export default function AnalyticsView({ profile, analytics }) {
     gain_importances_actionable: gainActionable = [],
     recent_posts: recentPosts = [],
   } = analytics
+
+  const followers = Number(profile?.follower_count || 0)
+  const isNewAccount = followers <= 0
+  const multiplier = Number(profile?.account_multiplier || 1)
+  const engRate = Number(kpis?.avg_engagement_rate || 0)
 
   const { slotMap, slotMin, slotMax, hasPopulatedSlots } = useMemo(() => {
     const accum = new Map()
@@ -99,69 +199,122 @@ export default function AnalyticsView({ profile, analytics }) {
     [activeDrivers]
   )
 
-  const kpiCards = [
-    {
-      label: 'Followers',
-      value: Number(profile?.follower_count || 0).toLocaleString(),
-      icon: Users,
-    },
-    {
-      label: 'Avg Reach',
-      value: Number(kpis?.avg_reach || 0).toLocaleString(),
-      icon: Eye,
-    },
-    {
-      label: 'Engagement Rate',
-      value: `${Number(kpis?.avg_engagement_rate || 0).toFixed(2)}%`,
-      icon: Heart,
-    },
-    {
-      label: 'Account Multiplier',
-      value: `${Number(profile?.account_multiplier || 1).toFixed(2)}×`,
-      icon: Zap,
-    },
-  ]
-
   return (
     <div className="space-y-5 animate-rise">
-      {/* Top Row: 4 Editorial Carbon KPI Cards */}
+      {/* Top 4 Frosted Studio KPI Cards with Sparklines & Radial Rings */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpiCards.map((card) => {
-          const Icon = card.icon
-          return (
-            <div key={card.label} className="ip-card p-5 flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#9CA3AF] mb-2">
-                  {card.label}
-                </div>
-                <div className="font-tabular text-3xl font-bold text-[#F5F5F5] truncate">
-                  {card.value}
-                </div>
+        {/* Followers */}
+        <div className="dash-card p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#9CA3AF] flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-[#D4FF00]" />
+              Followers
+            </span>
+            <span className="text-[10px] font-tabular text-[#6B7280]">LIVE</span>
+          </div>
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <div className="font-kpi text-4xl xl:text-[42px] leading-none text-[#F5F5F5]">
+                {followers.toLocaleString()}
               </div>
-              <div className="ip-well !rounded-2xl w-12 h-12 flex items-center justify-center shrink-0">
-                <Icon className="w-5 h-5 text-[#C9FF1E]" />
+              <div className="text-[11px] text-[#6B7280] mt-1.5">
+                {isNewAccount ? 'Growing baseline' : 'Total audience'}
               </div>
             </div>
-          )
-        })}
+            <MiniSparkline id="sp-followers" points="2,28 18,24 34,25 50,18 66,14 82,11 96,7" />
+          </div>
+        </div>
+
+        {/* Avg Reach */}
+        <div className="dash-card p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#9CA3AF] flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-[#D4FF00]" />
+              Avg Reach
+            </span>
+            <span className="text-[10px] font-tabular text-[#6B7280]">PER POST</span>
+          </div>
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <div className="font-kpi text-4xl xl:text-[42px] leading-none text-[#F5F5F5]">
+                {Number(kpis?.avg_reach || 0).toLocaleString()}
+              </div>
+              <div className="text-[11px] text-[#6B7280] mt-1.5">
+                {kpis?.top_format && kpis.top_format !== 'N/A'
+                  ? `Top: ${kpis.top_format}`
+                  : 'Ready to track'}
+              </div>
+            </div>
+            <MiniSparkline id="sp-reach" points="2,30 18,26 34,20 50,22 66,12 82,6 96,12" />
+          </div>
+        </div>
+
+        {/* Engagement Rate (safe zero-follower handling!) */}
+        <div className="dash-card p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#9CA3AF] flex items-center gap-1.5">
+              <Heart className="w-3.5 h-3.5 text-[#D4FF00]" />
+              Engagement
+            </span>
+            <span className="text-[10px] font-tabular text-[#6B7280]">RATE</span>
+          </div>
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <div className="font-kpi text-4xl xl:text-[42px] leading-none text-[#F5F5F5]">
+                {isNewAccount ? 'New' : `${engRate.toFixed(2)}%`}
+              </div>
+              <div className="text-[11px] text-[#6B7280] mt-1.5">
+                {isNewAccount ? 'Baseline account' : 'Likes, saves & shares'}
+              </div>
+            </div>
+            <MiniRadialRing pct={isNewAccount ? 18 : Math.min(100, engRate * 8)} />
+          </div>
+        </div>
+
+        {/* Account Multiplier */}
+        <div className="dash-card-focal p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#D4FF00] flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-[#D4FF00]" />
+              Multiplier
+            </span>
+            <span className="ip-lime-badge px-2 py-0.5 text-[9px] font-bold font-tabular">
+              IMPACT
+            </span>
+          </div>
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <div className="font-kpi text-4xl xl:text-[42px] leading-none text-[#D4FF00]">
+                {multiplier.toFixed(2)}×
+              </div>
+              <div className="text-[11px] text-[#9CA3AF] mt-1.5">vs. creator average</div>
+            </div>
+            <MiniRadialRing pct={Math.min(100, (multiplier / 3.0) * 100)} />
+          </div>
+        </div>
       </div>
 
-      {/* Middle Row: 7/5 Bento Split */}
+      {/* Middle Bento Split */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Left (7 cols): Full 7x7 Audience Activity Heatmap */}
-        <div className="xl:col-span-7 ip-card p-6 flex flex-col">
+        {/* Left (7 cols): Luminous Neon-Lime Audience Activity Heatmap */}
+        <div className="xl:col-span-7 dash-card p-6 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-            <h2 className="text-lg font-bold text-[#F5F5F5] flex items-center gap-2.5">
-              <Flame className="w-5 h-5 text-[#C9FF1E]" />
-              Audience Activity Heatmap
-            </h2>
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-lg font-bold text-[#F5F5F5] flex items-center gap-2">
+                <Flame className="w-5 h-5 text-[#D4FF00]" />
+                Audience Activity Heatmap
+              </h2>
+              <span className="font-tabular text-[10px] font-bold px-2 py-0.5 rounded-full border border-white/12 text-[#9CA3AF]">
+                IST
+              </span>
+            </div>
 
             <div className="flex items-center gap-1.5 text-[10px] font-tabular text-[#9CA3AF]">
               <span>Low</span>
-              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C9FF1E]/18" />
-              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C9FF1E]/40" />
-              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C9FF1E]/70" />
-              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C9FF1E]" />
+              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C6FF00]/20 border border-[#C6FF00]/30" />
+              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C6FF00]/48" />
+              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C6FF00]/80" />
+              <span className="w-3.5 h-3.5 rounded-[5px] bg-[#C6FF00] shadow-[0_0_10px_rgba(198,255,0,0.65)]" />
               <span>Peak</span>
             </div>
           </div>
@@ -197,7 +350,12 @@ export default function AnalyticsView({ profile, analytics }) {
                         avg_reach: 0,
                         post_count: 0,
                       }
-                      const bg = getLimeHeatBg(cell.avg_reach, slotMin, slotMax, cell.post_count)
+                      const styleObj = getHeatStyle(
+                        cell.avg_reach,
+                        slotMin,
+                        slotMax,
+                        cell.post_count
+                      )
                       const isHovered =
                         hoveredCell?.day === day && hoveredCell?.hour === slot.hour
                       return (
@@ -206,13 +364,11 @@ export default function AnalyticsView({ profile, analytics }) {
                           type="button"
                           onMouseEnter={() => setHoveredCell({ ...cell, slotLabel: slot.label })}
                           onMouseLeave={() => setHoveredCell(null)}
-                          style={{ background: bg }}
-                          className={`h-8 rounded-lg border transition-all cursor-default ${
-                            isHovered
-                              ? 'border-[#C9FF1E] scale-110 z-10'
-                              : 'border-white/[0.06]'
+                          style={styleObj}
+                          className={`h-8 rounded-lg border transition-all duration-200 cursor-default hover:scale-105 ${
+                            isHovered ? 'scale-105 z-10 !border-[#F4FFAE]' : ''
                           }`}
-                          aria-label={`${day} ${slot.label}`}
+                          aria-label={`${day} ${slot.label} IST`}
                         />
                       )
                     })}
@@ -226,7 +382,7 @@ export default function AnalyticsView({ profile, analytics }) {
             {hoveredCell ? (
               <div className="flex items-center gap-3">
                 <span className="font-tabular font-semibold text-[#F5F5F5]">
-                  {hoveredCell.day} · {hoveredCell.slotLabel}
+                  {hoveredCell.day} · {hoveredCell.slotLabel} IST
                 </span>
                 {hoveredCell.post_count > 0 ? (
                   <span className="ip-lime-badge px-2.5 py-0.5 font-tabular text-[11px] font-bold">
@@ -243,21 +399,21 @@ export default function AnalyticsView({ profile, analytics }) {
                 and click Refresh to populate your live heatmap
               </span>
             ) : (
-              <span className="text-[#6B7280]">Hover any slot for peak reach</span>
+              <span className="text-[#6B7280]">Hover any glowing slot for peak IST reach</span>
             )}
             {activeHours.length > 0 && (
-              <span className="text-[10px] font-tabular font-bold uppercase tracking-wider text-[#C9FF1E]">
+              <span className="text-[10px] font-tabular font-bold uppercase tracking-wider text-[#D4FF00]">
                 Live Audience
               </span>
             )}
           </div>
         </div>
 
-        {/* Right (5 cols): What Drives Your Reach */}
-        <div className="xl:col-span-5 ip-card p-6 flex flex-col">
+        {/* Right (5 cols): What Drives Your Reach — Lime-to-Emerald Bars with Glowing Tip */}
+        <div className="xl:col-span-5 dash-card p-6 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <h2 className="text-lg font-bold text-[#F5F5F5] flex items-center gap-2">
-              <Sparkles className="w-4.5 h-4.5 text-[#C9FF1E]" />
+              <Sparkles className="w-4.5 h-4.5 text-[#D4FF00]" />
               What Drives Your Reach
             </h2>
 
@@ -266,7 +422,7 @@ export default function AnalyticsView({ profile, analytics }) {
                 onClick={() => setDriverMode('content')}
                 className={`px-3 py-1 rounded-full font-semibold transition-all cursor-pointer ${
                   driverMode === 'content'
-                    ? 'bg-[#C9FF1E] text-[#050605]'
+                    ? 'bg-[#D4FF00] text-[#050605]'
                     : 'text-[#9CA3AF] hover:text-[#F5F5F5]'
                 }`}
               >
@@ -276,7 +432,7 @@ export default function AnalyticsView({ profile, analytics }) {
                 onClick={() => setDriverMode('overall')}
                 className={`px-3 py-1 rounded-full font-semibold transition-all cursor-pointer ${
                   driverMode === 'overall'
-                    ? 'bg-[#C9FF1E] text-[#050605]'
+                    ? 'bg-[#D4FF00] text-[#050605]'
                     : 'text-[#9CA3AF] hover:text-[#F5F5F5]'
                 }`}
               >
@@ -291,22 +447,24 @@ export default function AnalyticsView({ profile, analytics }) {
                 item.importance > 0 ? Math.max(8, (item.importance / maxDriver) * 100) : 0
               return (
                 <div key={item.feature} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#F5F5F5] font-medium truncate pr-2">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="text-[#F5F5F5] font-medium truncate">
                       <span className="font-tabular text-[#6B7280] mr-2">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       {cleanDriverLabel(item.display_name)}
                     </span>
-                    <span className="font-tabular text-[11px] font-bold text-[#C9FF1E] shrink-0">
+                    <span className="font-tabular text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#D4FF00]/12 border border-[#D4FF00]/30 text-[#D4FF00] shrink-0">
                       {Math.round(pct)}
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-white/[0.06] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#C9FF1E] transition-all duration-700"
-                      style={{ width: `${pct}%` }}
-                    />
+                  <div className="h-2 rounded-full bg-white/[0.06] pr-1">
+                    {pct > 0 && (
+                      <div
+                        className="h-full rounded-full lime-emerald-bar transition-all duration-700"
+                        style={{ width: `${pct}%` }}
+                      />
+                    )}
                   </div>
                 </div>
               )
@@ -315,19 +473,19 @@ export default function AnalyticsView({ profile, analytics }) {
         </div>
       </div>
 
-      {/* Bottom Row: Recent Posts Gallery */}
-      <div className="ip-card p-6">
+      {/* Bottom Row: Recent Synced Posts Strip with IST Timestamps */}
+      <div className="dash-card p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-[#F5F5F5]">Recent Posts</h2>
+          <h2 className="text-lg font-bold text-[#F5F5F5]">Recent Synced Posts</h2>
           <span className="text-[11px] font-tabular font-semibold px-3 py-1 rounded-full border border-white/12 text-[#9CA3AF]">
-            {recentPosts.length} posts
+            {recentPosts.length} posts · IST
           </span>
         </div>
 
         {recentPosts.length === 0 ? (
           <div className="ip-well py-12 px-6 flex flex-col items-center text-center">
             <div className="w-12 h-12 rounded-2xl bg-[#161816] border border-white/10 flex items-center justify-center mb-4">
-              <Camera className="w-5 h-5 text-[#C9FF1E]" />
+              <Camera className="w-5 h-5 text-[#D4FF00]" />
             </div>
             <h3 className="text-base font-bold text-[#F5F5F5] mb-1">No synced posts yet</h3>
             <p className="text-xs text-[#9CA3AF]">
@@ -340,15 +498,15 @@ export default function AnalyticsView({ profile, analytics }) {
             {recentPosts.map((p) => (
               <div
                 key={p.post_id}
-                className="min-w-[260px] max-w-[260px] snap-start rounded-2xl bg-[#0A0B0A] border border-white/[0.08] hover:border-[#C9FF1E]/40 p-4 flex flex-col justify-between transition-all shrink-0"
+                className="min-w-[270px] max-w-[270px] snap-start rounded-2xl bg-white/[0.03] backdrop-blur-xl border border-white/[0.09] hover:border-[#D4FF00]/40 p-4 flex flex-col justify-between transition-all shrink-0"
               >
                 <div>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between gap-2 mb-3">
                     <span className="ip-lime-badge text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5">
                       {p.media_type}
                     </span>
-                    <span className="font-tabular text-[10px] text-[#6B7280]">
-                      {p.timestamp.split(' ')[0]}
+                    <span className="font-tabular text-[10px] text-[#9CA3AF]">
+                      {p.timestamp ? `${p.timestamp} IST` : '—'}
                     </span>
                   </div>
                   <p className="text-xs text-[#F5F5F5]/85 line-clamp-2 leading-relaxed min-h-[34px] mb-4">
@@ -361,7 +519,7 @@ export default function AnalyticsView({ profile, analytics }) {
                     <div className="text-[9px] text-[#6B7280] flex items-center gap-1">
                       <Eye className="w-2.5 h-2.5" /> Reach
                     </div>
-                    <div className="font-tabular text-xs font-bold text-[#F5F5F5] mt-0.5">
+                    <div className="font-kpi text-lg leading-tight text-[#F5F5F5] mt-0.5">
                       {p.reach.toLocaleString()}
                     </div>
                   </div>
@@ -369,7 +527,7 @@ export default function AnalyticsView({ profile, analytics }) {
                     <div className="text-[9px] text-[#6B7280] flex items-center gap-1">
                       <Heart className="w-2.5 h-2.5" /> Likes
                     </div>
-                    <div className="font-tabular text-xs font-bold text-[#F5F5F5] mt-0.5">
+                    <div className="font-kpi text-lg leading-tight text-[#F5F5F5] mt-0.5">
                       {p.likes.toLocaleString()}
                     </div>
                   </div>
@@ -377,7 +535,7 @@ export default function AnalyticsView({ profile, analytics }) {
                     <div className="text-[9px] text-[#6B7280] flex items-center gap-1">
                       <Bookmark className="w-2.5 h-2.5" /> Saves
                     </div>
-                    <div className="font-tabular text-xs font-bold text-[#C9FF1E] mt-0.5">
+                    <div className="font-kpi text-lg leading-tight text-[#D4FF00] mt-0.5">
                       {p.saves.toLocaleString()}
                     </div>
                   </div>

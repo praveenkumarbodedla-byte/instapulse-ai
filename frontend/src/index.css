@@ -202,6 +202,77 @@ body {
 .animate-rise-delay { animation: riseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both; }
 
 /* Clean dark scrollbars */
+/* ============================================
+   Dashboard Ambient Neon-Lime Spotlight & Frosted Studio Cards
+   ============================================ */
+.dash-spotlight {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 46% 32% at 50% -4%, rgba(212, 255, 0, 0.14), transparent 68%),
+    radial-gradient(ellipse 30% 26% at 88% 22%, rgba(190, 250, 0, 0.08), transparent 70%),
+    radial-gradient(ellipse 28% 24% at 10% 62%, rgba(16, 185, 129, 0.07), transparent 70%);
+}
+
+.dash-card {
+  position: relative;
+  background: rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-top-color: rgba(255, 255, 255, 0.18);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 50px -22px rgba(0, 0, 0, 0.88);
+  transition: border-color 0.22s ease, transform 0.22s ease;
+}
+
+.dash-card:hover {
+  border-color: rgba(212, 255, 0, 0.24);
+}
+
+.dash-card-focal {
+  position: relative;
+  background: linear-gradient(160deg, rgba(22, 25, 18, 0.88) 0%, rgba(12, 13, 12, 0.92) 100%);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  border: 1px solid rgba(212, 255, 0, 0.2);
+  border-top-color: rgba(212, 255, 0, 0.35);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 24px 60px -20px rgba(0, 0, 0, 0.92),
+    0 0 42px -20px rgba(212, 255, 0, 0.22);
+}
+
+.font-kpi {
+  font-family: var(--font-display);
+  letter-spacing: 0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.lime-emerald-bar {
+  position: relative;
+  background: linear-gradient(90deg, #10B981 0%, #84CC16 55%, #D4FF00 100%);
+  box-shadow: 0 0 12px rgba(212, 255, 0, 0.32);
+}
+
+.lime-emerald-bar::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #F4FFAE;
+  box-shadow: 0 0 10px #D4FF00, 0 0 18px rgba(212, 255, 0, 0.7);
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

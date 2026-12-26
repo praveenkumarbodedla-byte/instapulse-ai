@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Sparkles,
   Loader2,
@@ -10,12 +10,12 @@ import {
   Image as ImageIcon,
   Calendar,
   Clock,
-  ArrowRight,
   CheckCircle2,
   Clapperboard,
+  RefreshCw,
+  Pencil,
 } from 'lucide-react'
 import { simulateAndOptimize } from '../api'
-import ViralityDial from './ViralityDial'
 
 const FORMATS = [
   { id: 'reel', label: 'Reel', icon: Film },
@@ -30,6 +30,13 @@ function formatSignedPct(val) {
   return `${num > 0 ? '+' : ''}${num.toFixed(1)}%`
 }
 
+function formatHour12(hr) {
+  const h = Number(hr)
+  const period = h >= 12 ? 'PM' : 'AM'
+  const h12 = h > 12 ? h - 12 : h === 0 ? 12 : h
+  return `${h12}:00 ${period} IST`
+}
+
 export default function CoPilotView({ profile, keywords }) {
   const [mediaType, setMediaType] = useState('reel')
   const [dayOfWeek, setDayOfWeek] = useState('Tuesday')
@@ -38,6 +45,8 @@ export default function CoPilotView({ profile, keywords }) {
   const [isRunning, setIsRunning] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
+  const [editableCaption, setEditableCaption] = useState('')
+  const [isEditingCaption, setIsEditingCaption] = useState(false)
   const [copied, setCopied] = useState(false)
 
   const handleOptimize = async () => {
@@ -47,6 +56,7 @@ export default function CoPilotView({ profile, keywords }) {
     }
     setError('')
     setCopied(false)
+    setIsEditingCaption(false)
     setIsRunning(true)
     try {
       const data = await simulateAndOptimize({
@@ -60,7 +70,9 @@ export default function CoPilotView({ profile, keywords }) {
         target_keywords: keywords,
         optimize: true,
       })
+      const nextCaption = data?.optimized_caption || data?.optimization?.caption || ''
       setResult({ ...data, originalDraft: draftCaption })
+      setEditableCaption(nextCaption)
     } catch (err) {
       const msg =
         err?.response?.data?.detail?.[0]?.msg ||
@@ -74,9 +86,9 @@ export default function CoPilotView({ profile, keywords }) {
   }
 
   const handleCopy = async () => {
-    if (!result?.optimization?.caption) return
+    if (!editableCaption) return
     try {
-      await navigator.clipboard.writeText(result.optimization.caption)
+      await navigator.clipboard.writeText(editableCaption)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
@@ -84,16 +96,54 @@ export default function CoPilotView({ profile, keywords }) {
     }
   }
 
-  const hasReachLift = result && result.lift.reach_pct > 0
+  // Smooth glowing Before vs. After area chart mirroring the landing "Reel forecast" card
+  const forecastChart = useMemo(() => {
+    if (!result) return null
+    const beforeScore = Math.max(15, Number(result.before?.content_score || 30))
+    const afterScore = Math.max(beforeScore + 8, Number(result.after?.content_score || 90))
+    const maxVal = 110
+    const baseY = 86
+    const usableH = 68
+
+    const shape = [0.22, 0.36, 0.56, 0.64, 0.84, 0.78, 1.0]
+    const makePts = (peak) =>
+      shape.map((s, i) => {
+        const x = 8 + (i / (shape.length - 1)) * 284
+        const y = baseY - (peak * s / maxVal) * usableH
+        return { x, y }
+      })
+
+    const bPts = makePts(beforeScore * 0.72)
+    const aPts = makePts(afterScore)
+    const toLine = (pts) =>
+      pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
+    const toArea = (pts) =>
+      `${toLine(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`
+
+    return {
+      beforeLine: toLine(bPts),
+      afterLine: toLine(aPts),
+      afterArea: toArea(aPts),
+      peak: aPts[aPts.length - 1],
+      baseY,
+    }
+  }, [result])
+
+  const hasReachLift = result && Number(result.lift?.reach_pct || 0) > 0
+  const liftBadgeText = result
+    ? hasReachLift
+      ? `${formatSignedPct(result.lift.reach_pct)} Reach Lift`
+      : `${formatSignedPct(result.lift?.content_score_pct ?? result.lift_percentage)} Score Lift`
+    : ''
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch animate-rise">
-      {/* Left Deck — Editorial Carbon Console */}
-      <div className="lg:col-span-5 ip-card p-6 flex flex-col justify-between space-y-5">
+      {/* Left Deck — Input Console */}
+      <div className="lg:col-span-5 dash-card p-6 flex flex-col justify-between space-y-5">
         <div className="space-y-5">
           <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
             <div className="flex items-center gap-2 text-base font-bold text-[#F5F5F5]">
-              <Clapperboard className="w-5 h-5 text-[#C9FF1E]" />
+              <Clapperboard className="w-5 h-5 text-[#D4FF00]" />
               Caption Studio
             </div>
             <span className="font-tabular text-[11px] font-semibold px-2.5 py-0.5 rounded-full border border-white/12 text-[#9CA3AF]">
@@ -101,7 +151,6 @@ export default function CoPilotView({ profile, keywords }) {
             </span>
           </div>
 
-          {/* Format Switches */}
           <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#090A09] border border-white/[0.08]">
             {FORMATS.map(({ id, label, icon: Icon }) => {
               const active = mediaType === id
@@ -112,7 +161,7 @@ export default function CoPilotView({ profile, keywords }) {
                   onClick={() => setMediaType(id)}
                   className={`py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     active
-                      ? 'bg-[#C9FF1E] text-[#050605]'
+                      ? 'bg-[#D4FF00] text-[#050605]'
                       : 'text-[#9CA3AF] hover:text-[#F5F5F5]'
                   }`}
                 >
@@ -123,11 +172,10 @@ export default function CoPilotView({ profile, keywords }) {
             })}
           </div>
 
-          {/* Day & Hour */}
           <div className="grid grid-cols-2 gap-3">
             <div className="ip-well p-3.5">
               <label className="flex items-center gap-1.5 font-tabular text-[10px] font-bold uppercase tracking-wider text-[#9CA3AF] mb-1.5">
-                <Calendar className="w-3 h-3 text-[#C9FF1E]" />
+                <Calendar className="w-3 h-3 text-[#D4FF00]" />
                 Day
               </label>
               <select
@@ -146,10 +194,10 @@ export default function CoPilotView({ profile, keywords }) {
             <div className="ip-well p-3.5">
               <label className="flex items-center justify-between font-tabular text-[10px] font-bold uppercase tracking-wider text-[#9CA3AF] mb-2">
                 <span className="flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[#C9FF1E]" />
-                  Hour
+                  <Clock className="w-3 h-3 text-[#D4FF00]" />
+                  IST Hour
                 </span>
-                <span className="font-tabular text-xs font-bold text-[#C9FF1E]">
+                <span className="font-tabular text-xs font-bold text-[#D4FF00]">
                   {String(postHour).padStart(2, '0')}:00
                 </span>
               </label>
@@ -164,7 +212,6 @@ export default function CoPilotView({ profile, keywords }) {
             </div>
           </div>
 
-          {/* Draft Caption Well */}
           <textarea
             value={draftCaption}
             onChange={(e) => setDraftCaption(e.target.value)}
@@ -173,7 +220,6 @@ export default function CoPilotView({ profile, keywords }) {
             className="w-full ip-well p-4 text-sm leading-relaxed resize-none"
           />
 
-          {/* Top Niche Topics */}
           {keywords?.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {keywords.slice(0, 5).map((kw) => (
@@ -188,13 +234,12 @@ export default function CoPilotView({ profile, keywords }) {
           )}
 
           {error && (
-            <div className="rounded-xl border border-[#C9FF1E]/40 bg-[#C9FF1E]/10 px-4 py-2.5 text-xs text-[#F5F5F5]">
+            <div className="rounded-xl border border-[#D4FF00]/40 bg-[#D4FF00]/10 px-4 py-2.5 text-xs text-[#F5F5F5]">
               {error}
             </div>
           )}
         </div>
 
-        {/* Acid-Lime Primary CTA */}
         <button
           onClick={handleOptimize}
           disabled={isRunning}
@@ -214,99 +259,229 @@ export default function CoPilotView({ profile, keywords }) {
         </button>
       </div>
 
-      {/* Right Forecast Card — Matches Landing "Reel forecast" Style */}
-      <div className="lg:col-span-7 ip-card p-6 flex flex-col justify-between">
+      {/* Right Panel — Mirrors the Landing Page's Exact "Reel forecast" Card */}
+      <div className="lg:col-span-7 dash-card-focal p-6 flex flex-col justify-between">
+        {/* Header matching Reel forecast */}
+        <div className="flex items-center justify-between gap-2 pb-4 border-b border-white/[0.08]">
+          <div className="flex items-center gap-2 text-base font-semibold text-[#F5F5F5]">
+            <Clapperboard className="w-5 h-5 text-[#D4FF00]" />
+            Reel forecast
+          </div>
+          {result ? (
+            <span className="ip-lime-badge px-3 py-1 text-xs font-bold font-tabular inline-flex items-center gap-1.5 shadow-[0_0_16px_rgba(212,255,0,0.3)]">
+              <TrendingUp className="w-3.5 h-3.5" />
+              {liftBadgeText}
+            </span>
+          ) : (
+            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full border border-white/15 text-[#9CA3AF]">
+              Ready
+            </span>
+          )}
+        </div>
+
         {!result ? (
-          <div className="flex-1 min-h-[460px] flex flex-col items-center justify-center text-center gap-6">
-            <ViralityDial score={0} size={156} label="READY" />
-            <div>
-              <h3 className="font-display uppercase text-3xl text-[#F5F5F5] mb-2">
-                Reel <span className="text-[#C9FF1E]">Forecast</span>
-              </h3>
-              <p className="text-xs text-[#9CA3AF]">
-                Enter a draft on the left to predict reach and generate an optimized caption.
-              </p>
+          <div className="flex-1 min-h-[420px] flex flex-col items-center justify-center text-center gap-3 px-4">
+            <div className="font-kpi text-6xl text-white/15">—</div>
+            <div className="text-sm font-semibold text-[#F5F5F5]">
+              Your Reel forecast will appear here
             </div>
+            <p className="text-xs text-[#9CA3AF] max-w-xs">
+              Drop a rough draft and hit <strong className="text-[#D4FF00]">Optimize Caption</strong>{' '}
+              to compare Before vs. After curves and generate your rewrite.
+            </p>
           </div>
         ) : (
-          <div className="h-full flex flex-col justify-between space-y-5">
-            {/* Scoreboard Header */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
-              <div className="flex items-center gap-5">
-                <ViralityDial score={result.after.content_score} size={128} label="SCORE" />
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[#9CA3AF]">Predicted reach</div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-tabular text-2xl font-bold text-[#6B7280]">
-                      {result.before.reach.toLocaleString()}
-                    </span>
-                    <ArrowRight className="w-4 h-4 text-[#C9FF1E]" />
-                    <span className="font-tabular text-3xl font-bold text-[#F5F5F5]">
-                      {result.after.reach.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="font-tabular text-[11px] text-[#9CA3AF]">
-                    Likes+Saves:{' '}
-                    <span className="text-[#F5F5F5] font-semibold">
-                      {result.after.likes_plus_saves.toLocaleString()}
-                    </span>{' '}
-                    · Eng:{' '}
-                    <span className="text-[#C9FF1E] font-semibold">
-                      {(result.after.engagement_rate * 100).toFixed(2)}%
-                    </span>
-                  </div>
+          <div className="flex-1 flex flex-col justify-between space-y-5 pt-4">
+            {/* Big Bold Predicted Reach Readout */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <div className="text-xs text-[#9CA3AF] mb-1">Predicted reach</div>
+                <div className="font-kpi text-5xl sm:text-6xl leading-none text-[#F5F5F5]">
+                  {Number(result.after?.reach || result.optimized_reach || 0).toLocaleString()}
                 </div>
               </div>
 
-              <span className="ip-lime-badge px-4 py-2 text-xs font-bold font-tabular inline-flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5" />
-                {hasReachLift
-                  ? `${formatSignedPct(result.lift.reach_pct)} Reach Lift`
-                  : `${formatSignedPct(result.lift.content_score_pct)} Score Lift`}
+              <div className="flex items-center gap-4 text-xs font-tabular">
+                <div>
+                  <div className="text-[10px] text-[#6B7280] uppercase">Before</div>
+                  <div className="font-semibold text-[#9CA3AF]">
+                    {result.before.content_score}/100
+                  </div>
+                </div>
+                <div className="h-7 w-px bg-white/10" />
+                <div>
+                  <div className="text-[10px] text-[#D4FF00] uppercase">After</div>
+                  <div className="font-bold text-[#D4FF00]">
+                    {result.after.content_score}/100
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Glowing Curved Before vs. After Area Chart */}
+            {forecastChart && (
+              <div>
+                <svg viewBox="0 0 300 96" className="w-full h-[120px] overflow-visible">
+                  <defs>
+                    <linearGradient id="cs-spark-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#D4FF00" stopOpacity="0.34" />
+                      <stop offset="100%" stopColor="#D4FF00" stopOpacity="0.0" />
+                    </linearGradient>
+                  </defs>
+
+                  {[22, 44, 66, 86].map((gy) => (
+                    <line
+                      key={gy}
+                      x1="6"
+                      y1={gy}
+                      x2="294"
+                      y2={gy}
+                      stroke="rgba(255,255,255,0.08)"
+                      strokeDasharray="3 3"
+                      strokeWidth="1"
+                    />
+                  ))}
+
+                  {/* Before dashed muted curve */}
+                  <path
+                    d={forecastChart.beforeLine}
+                    fill="none"
+                    stroke="rgba(156,163,175,0.55)"
+                    strokeWidth="2"
+                    strokeDasharray="4 4"
+                    strokeLinecap="round"
+                  />
+
+                  {/* After glowing neon-lime curve + fill */}
+                  <path d={forecastChart.afterArea} fill="url(#cs-spark-fill)" />
+                  <path
+                    d={forecastChart.afterLine}
+                    fill="none"
+                    stroke="#D4FF00"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ filter: 'drop-shadow(0 0 8px rgba(212,255,0,0.45))' }}
+                  />
+
+                  {/* Vertical guide + peak node */}
+                  <line
+                    x1={forecastChart.peak.x}
+                    y1={forecastChart.peak.y}
+                    x2={forecastChart.peak.x}
+                    y2={forecastChart.baseY}
+                    stroke="rgba(212,255,0,0.4)"
+                    strokeDasharray="3 3"
+                  />
+                  <circle
+                    cx={forecastChart.peak.x}
+                    cy={forecastChart.peak.y}
+                    r="8"
+                    fill="rgba(212,255,0,0.22)"
+                  />
+                  <circle
+                    cx={forecastChart.peak.x}
+                    cy={forecastChart.peak.y}
+                    r="4.2"
+                    fill="#050605"
+                    stroke="#D4FF00"
+                    strokeWidth="2.4"
+                  />
+                </svg>
+                <div className="flex items-center justify-between text-[10px] font-tabular text-[#9CA3AF] px-1">
+                  <span>0h</span>
+                  <span>+4h</span>
+                  <span>+8h</span>
+                  <span>+12h</span>
+                  <span>+16h</span>
+                  <span>+20h</span>
+                  <span className="text-[#D4FF00] font-bold">24h</span>
+                </div>
+              </div>
+            )}
+
+            {/* Best time Row */}
+            <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2 text-[#9CA3AF]">
+                <Clock className="w-4 h-4 text-[#D4FF00]" />
+                Planned slot
+              </div>
+              <span className="font-tabular font-bold text-[#F5F5F5]">
+                {dayOfWeek} · {formatHour12(postHour)}
               </span>
             </div>
 
-            {/* Rewritten Caption Well */}
-            <div className="ip-well p-5 flex-1 flex flex-col justify-between">
+            {/* AI caption Row with 1-Click Copy, Edit, and Regenerate */}
+            <div className="pt-3 border-t border-white/[0.08] space-y-2.5 flex-1 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#C9FF1E] flex items-center gap-1.5">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-[#D4FF00] flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5" />
                     AI caption
                   </span>
-
-                  <button
-                    onClick={handleCopy}
-                    className={`rounded-full px-4 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                      copied ? 'ip-lime-btn' : 'ip-pill-btn'
-                    }`}
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        Copy caption
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-2.5 text-[#9CA3AF]">
+                    <button
+                      type="button"
+                      onClick={handleOptimize}
+                      disabled={isRunning}
+                      title="Regenerate caption"
+                      className="hover:text-[#D4FF00] transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${isRunning ? 'animate-spin' : ''}`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingCaption((v) => !v)}
+                      title="Edit caption"
+                      className={`transition-colors cursor-pointer ${
+                        isEditingCaption ? 'text-[#D4FF00]' : 'hover:text-[#F5F5F5]'
+                      }`}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopy}
+                      title="Copy caption"
+                      className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border border-white/15 hover:border-[#D4FF00] hover:text-[#D4FF00] transition-colors cursor-pointer"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#D4FF00]" />
+                          <span className="text-[#D4FF00]">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="text-sm text-[#F5F5F5] whitespace-pre-wrap leading-relaxed select-all max-h-[245px] overflow-y-auto pr-1">
-                  {result.optimization.caption}
-                </div>
+                {isEditingCaption ? (
+                  <textarea
+                    value={editableCaption}
+                    onChange={(e) => setEditableCaption(e.target.value)}
+                    rows={6}
+                    autoFocus
+                    className="w-full ip-well p-3.5 text-sm leading-relaxed resize-y"
+                  />
+                ) : (
+                  <div className="ip-well p-4 text-sm text-[#F5F5F5] whitespace-pre-wrap leading-relaxed select-all max-h-[210px] overflow-y-auto">
+                    {editableCaption}
+                  </div>
+                )}
               </div>
 
-              <div className="flex flex-wrap gap-2 mt-4 pt-3 border-t border-white/[0.08]">
+              <div className="flex flex-wrap gap-2 pt-2">
                 {result.signal_diff.map((s) => (
                   <span
                     key={s.signal}
                     className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.1] px-2.5 py-1 text-[10px] font-semibold text-[#9CA3AF]"
                   >
-                    {s.improved && <CheckCircle2 className="w-3 h-3 text-[#C9FF1E]" />}
+                    {s.improved && <CheckCircle2 className="w-3 h-3 text-[#D4FF00]" />}
                     {s.signal}: <span className="font-tabular text-[#F5F5F5]">{s.after}</span>
                   </span>
                 ))}

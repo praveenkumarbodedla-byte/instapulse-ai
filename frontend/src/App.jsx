@@ -211,6 +211,7 @@ export default function App() {
 
   return (
     <div className="ip-canvas text-[#F5F5F5] flex flex-col">
+      <div className="dash-spotlight" aria-hidden="true" />
       <div className="relative z-10 flex-1 flex flex-col">
         <TopKpiBar
           profile={session.profile}
