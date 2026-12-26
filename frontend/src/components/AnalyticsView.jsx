@@ -145,7 +145,12 @@ function MiniRadialRing({ pct = 0 }) {
   )
 }
 
-export default function AnalyticsView({ profile, analytics }) {
+export default function AnalyticsView({
+  profile,
+  analytics,
+  focusedPost = null,
+  onClearFocus,
+}) {
   const [driverMode, setDriverMode] = useState('content')
   const [hoveredCell, setHoveredCell] = useState(null)
 
@@ -201,6 +206,55 @@ export default function AnalyticsView({ profile, analytics }) {
 
   return (
     <div className="space-y-5 animate-rise">
+      {focusedPost && (
+        <div className="dash-card-focal p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-tabular font-bold uppercase tracking-[0.14em] text-[#D4FF39]">
+              Focused Reel Insights
+            </div>
+            <p className="text-sm font-semibold text-[#FAFBF6] truncate mt-0.5">
+              {focusedPost.caption ? focusedPost.caption.split('\n')[0] : 'Selected Reel'}
+            </p>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-[#CDCDCF] mt-1 tabular-nums">
+              <span>
+                Reach:{' '}
+                <strong className="text-[#FAFBF6]">
+                  {focusedPost.insights_available === false
+                    ? '—'
+                    : Number(focusedPost.reach || 0).toLocaleString()}
+                </strong>
+              </span>
+              <span>
+                Shares:{' '}
+                <strong className="text-[#FAFBF6]">
+                  {focusedPost.insights_available === false
+                    ? '—'
+                    : Number(focusedPost.shares || 0).toLocaleString()}
+                </strong>
+              </span>
+              <span>
+                Saves:{' '}
+                <strong className="text-[#FAFBF6]">
+                  {focusedPost.insights_available === false
+                    ? '—'
+                    : Number(focusedPost.saves || 0).toLocaleString()}
+                </strong>
+              </span>
+              {focusedPost.timestamp && <span>{focusedPost.timestamp} IST</span>}
+            </div>
+          </div>
+          {onClearFocus && (
+            <button
+              type="button"
+              onClick={onClearFocus}
+              className="ov-focus min-h-[38px] px-3.5 rounded-full border border-white/15 text-xs font-semibold text-[#CDCDCF] hover:text-[#FAFBF6] hover:border-white/30 transition-colors cursor-pointer"
+            >
+              Clear focus
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Top 4 Frosted Studio KPI Cards with Sparklines & Radial Rings */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Followers */}
@@ -495,10 +549,16 @@ export default function AnalyticsView({ profile, analytics }) {
           </div>
         ) : (
           <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-            {recentPosts.map((p) => (
+            {recentPosts.map((p) => {
+              const isFocused = focusedPost?.post_id && focusedPost.post_id === p.post_id
+              return (
               <div
                 key={p.post_id}
-                className="min-w-[270px] max-w-[270px] snap-start rounded-2xl bg-white/[0.03] backdrop-blur-xl border border-white/[0.09] hover:border-[#D4FF00]/40 p-4 flex flex-col justify-between transition-all shrink-0"
+                className={`min-w-[270px] max-w-[270px] snap-start rounded-2xl bg-white/[0.03] backdrop-blur-xl border p-4 flex flex-col justify-between transition-all shrink-0 ${
+                  isFocused
+                    ? 'border-[#D4FF39] ring-1 ring-[#D4FF39]/40'
+                    : 'border-white/[0.09] hover:border-[#D4FF00]/40'
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
@@ -541,7 +601,8 @@ export default function AnalyticsView({ profile, analytics }) {
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

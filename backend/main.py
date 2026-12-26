@@ -196,6 +196,14 @@ def _build_analytics_payload(
                 }
                 for _, r in gain_actionable_df.iterrows()
             ],
+            "media_summary": {
+                "total_posts": 0,
+                "reel_count": 0,
+                "other_post_count": 0,
+                "has_reels": False,
+                "query_complete": True,
+            },
+            "reels": [],
             "recent_posts": [],
         }
 
@@ -257,22 +265,37 @@ def _build_analytics_payload(
                 values.append(avg_r)
             cells.append({"day": day, "hour": hr, "avg_reach": avg_r, "post_count": cnt})
 
-    recent_rows = []
-    for _, r in df.head(20).iterrows():
+    def _serialize_post(r: Any) -> Dict[str, Any]:
         ts = r["timestamp"]
-        recent_rows.append(
-            {
-                "post_id": str(r["post_id"]),
-                "media_type": str(r["media_type"]).title(),
-                "timestamp": ts.strftime("%Y-%m-%d %H:%M") if pd.notna(ts) else "",
-                "reach": int(r["reach"]),
-                "likes": int(r["likes"]),
-                "comments": int(r["comments"]),
-                "saves": int(r["saves"]),
-                "shares": int(r.get("shares", 0)),
-                "caption": str(r["caption"]),
-            }
-        )
+        media_type_raw = str(r.get("media_type", "image") or "image").lower()
+        product_type = str(r.get("media_product_type", "") or "").upper()
+        is_reel = product_type in ("REELS", "REEL") or media_type_raw in ("reel", "reels", "video")
+        ins_avail = bool(r.get("insights_available", True))
+        return {
+            "post_id": str(r["post_id"]),
+            "media_type": media_type_raw.title(),
+            "media_product_type": product_type,
+            "is_reel": is_reel,
+            "timestamp": ts.strftime("%Y-%m-%d %H:%M") if pd.notna(ts) else "",
+            "timestamp_iso": ts.isoformat() if pd.notna(ts) else "",
+            "reach": int(r["reach"]),
+            "reach_value": int(r["reach"]) if ins_avail else None,
+            "likes": int(r["likes"]),
+            "comments": int(r["comments"]),
+            "saves": int(r["saves"]),
+            "saves_value": int(r["saves"]) if ins_avail else None,
+            "shares": int(r.get("shares", 0)),
+            "shares_value": int(r.get("shares", 0)) if ins_avail else None,
+            "insights_available": ins_avail,
+            "media_url": str(r.get("media_url", "") or ""),
+            "thumbnail_url": str(r.get("thumbnail_url", "") or ""),
+            "permalink": str(r.get("permalink", "") or ""),
+            "caption": str(r["caption"]),
+        }
+
+    all_serialized = [_serialize_post(r) for _, r in df.iterrows()]
+    reels_list = [p for p in all_serialized if p["is_reel"]]
+    recent_rows = all_serialized[:20]
 
     return {
         "kpis": {
@@ -281,6 +304,14 @@ def _build_analytics_payload(
             "avg_engagement_rate": round(float(df["engagement_rate"].mean()), 2),
             "top_format": top_format,
         },
+        "media_summary": {
+            "total_posts": int(len(all_serialized)),
+            "reel_count": int(len(reels_list)),
+            "other_post_count": int(len(all_serialized) - len(reels_list)),
+            "has_reels": len(reels_list) > 0,
+            "query_complete": True,
+        },
+        "reels": reels_list,
         "format_breakdown": format_breakdown,
         "heatmap": {
             "days": DAY_ORDER,

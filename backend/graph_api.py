@@ -103,7 +103,9 @@ def exchange_code_for_long_lived_token(
     }
 
 
-def _normalize_media_type(raw_type: str) -> str:
+def _normalize_media_type(raw_type: str, product_type: str = "") -> str:
+    if str(product_type).upper() in ("REELS", "REEL"):
+        return "reel"
     mapping = {
         "VIDEO": "reel",
         "REELS": "reel",
@@ -119,17 +121,27 @@ def _fetch_post_insights(
     post_id: str,
     access_token: str,
     timeout: int = 10,
-) -> Dict[str, int]:
+) -> Dict[str, Any]:
     """Fetch reach, saved, shares, and total_interactions for a media object."""
-    metrics = {"reach": 0, "saved": 0, "shares": 0, "total_interactions": 0}
+    metrics: Dict[str, Any] = {
+        "reach": 0,
+        "saved": 0,
+        "shares": 0,
+        "total_interactions": 0,
+        "available": False,
+        "returned_metrics": set(),
+    }
 
     def _parse(resp_json: Dict[str, Any]) -> None:
         for metric in resp_json.get("data", []):
             name = metric.get("name")
             values = metric.get("values", [])
             val = int(values[0].get("value", 0) or 0) if values else 0
-            if name in metrics:
+            if name in ("reach", "saved", "shares", "total_interactions"):
                 metrics[name] = val
+                metrics["returned_metrics"].add(name)
+        if metrics["returned_metrics"]:
+            metrics["available"] = True
 
     metric_attempts = (
         "reach,saved,shares,total_interactions",
@@ -352,7 +364,10 @@ def fetch_live_instagram_data(
     media_items: List[Dict[str, Any]] = []
     next_url: str | None = f"{GRAPH_BASE_URL}/{ig_user_id}/media"
     next_params: Dict[str, Any] | None = {
-        "fields": "id,caption,media_type,timestamp,like_count,comments_count",
+        "fields": (
+            "id,caption,media_type,media_product_type,media_url,"
+            "thumbnail_url,permalink,timestamp,like_count,comments_count"
+        ),
         "limit": min(target_limit, 50),
         "access_token": access_token,
     }
@@ -380,16 +395,24 @@ def fetch_live_instagram_data(
         comments = int(item.get("comments_count", 0) or 0)
 
         insights = _fetch_post_insights(post_id, access_token)
-        reach = insights["reach"]
-        saves = insights["saved"]
-        shares = insights["shares"]
+        reach = int(insights["reach"])
+        saves = int(insights["saved"])
+        shares = int(insights["shares"])
+        insights_available = "reach" in insights.get("returned_metrics", set())
+        raw_media_type = str(item.get("media_type", "IMAGE") or "IMAGE")
+        product_type = str(item.get("media_product_type", "") or "").upper()
 
         rows.append(
             {
                 "post_id": post_id,
                 "ig_user_id": ig_user_id,
                 "caption": str(item.get("caption", "") or ""),
-                "media_type": _normalize_media_type(item.get("media_type", "IMAGE")),
+                "media_type": _normalize_media_type(raw_media_type, product_type),
+                "media_product_type": product_type,
+                "media_url": str(item.get("media_url", "") or ""),
+                "thumbnail_url": str(item.get("thumbnail_url", "") or ""),
+                "permalink": str(item.get("permalink", "") or ""),
+                "insights_available": insights_available,
                 "timestamp": item.get("timestamp", ""),
                 "likes": likes,
                 "comments": comments,

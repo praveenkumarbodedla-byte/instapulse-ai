@@ -37,11 +37,24 @@ function formatHour12(hr) {
   return `${h12}:00 ${period} IST`
 }
 
-export default function CoPilotView({ profile, keywords }) {
-  const [mediaType, setMediaType] = useState('reel')
+export default function CoPilotView({
+  profile,
+  keywords,
+  draftCaption: controlledDraft,
+  onChangeDraftCaption,
+  mediaType: controlledMediaType,
+  onChangeMediaType,
+  studioContext = '',
+  onClearContext,
+}) {
+  const [localMediaType, setLocalMediaType] = useState('reel')
   const [dayOfWeek, setDayOfWeek] = useState('Tuesday')
   const [postHour, setPostHour] = useState(20)
-  const [draftCaption, setDraftCaption] = useState('')
+  const [localDraftCaption, setLocalDraftCaption] = useState('')
+  const mediaType = controlledMediaType !== undefined ? controlledMediaType : localMediaType
+  const setMediaType = onChangeMediaType || setLocalMediaType
+  const draftCaption = controlledDraft !== undefined ? controlledDraft : localDraftCaption
+  const setDraftCaption = onChangeDraftCaption || setLocalDraftCaption
   const [isRunning, setIsRunning] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
@@ -211,6 +224,23 @@ export default function CoPilotView({ profile, keywords }) {
               />
             </div>
           </div>
+
+          {studioContext && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[#D4FF39]/10 border border-[#D4FF39]/30 px-3.5 py-2 text-xs text-[#FAFBF6]">
+              <span className="truncate">
+                <span className="text-[#D4FF39] font-semibold">Starting from:</span> {studioContext}
+              </span>
+              {onClearContext && (
+                <button
+                  type="button"
+                  onClick={onClearContext}
+                  className="text-[11px] font-semibold text-[#CDCDCF] hover:text-[#FAFBF6] shrink-0 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
 
           <textarea
             value={draftCaption}

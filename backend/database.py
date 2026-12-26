@@ -16,6 +16,11 @@ POST_COLUMNS = [
     "ig_user_id",
     "caption",
     "media_type",
+    "media_product_type",
+    "media_url",
+    "thumbnail_url",
+    "permalink",
+    "insights_available",
     "timestamp",
     "likes",
     "comments",
@@ -98,6 +103,11 @@ def init_db(db_path: Path = DB_PATH) -> None:
             )
 
         _ensure_column(conn, "posts", "shares", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "posts", "media_product_type", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "posts", "media_url", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "posts", "thumbnail_url", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "posts", "permalink", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "posts", "insights_available", "INTEGER NOT NULL DEFAULT 1")
         conn.commit()
 
 
@@ -204,6 +214,11 @@ def save_user_posts(
                 str(ig_user_id),
                 str(row.get("caption", "") or ""),
                 str(row.get("media_type", "image") or "image").lower(),
+                str(row.get("media_product_type", "") or "").upper(),
+                str(row.get("media_url", "") or ""),
+                str(row.get("thumbnail_url", "") or ""),
+                str(row.get("permalink", "") or ""),
+                1 if bool(row.get("insights_available", True)) else 0,
                 ts_str,
                 int(row.get("likes", 0) or 0),
                 int(row.get("comments", 0) or 0),
@@ -221,6 +236,11 @@ def save_user_posts(
                 ig_user_id,
                 caption,
                 media_type,
+                media_product_type,
+                media_url,
+                thumbnail_url,
+                permalink,
+                insights_available,
                 timestamp,
                 likes,
                 comments,
@@ -228,11 +248,16 @@ def save_user_posts(
                 shares,
                 reach
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(post_id) DO UPDATE SET
                 ig_user_id = excluded.ig_user_id,
                 caption = excluded.caption,
                 media_type = excluded.media_type,
+                media_product_type = excluded.media_product_type,
+                media_url = excluded.media_url,
+                thumbnail_url = excluded.thumbnail_url,
+                permalink = excluded.permalink,
+                insights_available = excluded.insights_available,
                 timestamp = excluded.timestamp,
                 likes = excluded.likes,
                 comments = excluded.comments,
@@ -254,8 +279,9 @@ def load_user_posts(ig_user_id: str, db_path: Path = DB_PATH) -> pd.DataFrame:
     with _get_connection(db_path) as conn:
         df = pd.read_sql_query(
             """
-            SELECT post_id, ig_user_id, caption, media_type, timestamp,
-                   likes, comments, saves, shares, reach
+            SELECT post_id, ig_user_id, caption, media_type,
+                   media_product_type, media_url, thumbnail_url, permalink, insights_available,
+                   timestamp, likes, comments, saves, shares, reach
             FROM posts
             WHERE ig_user_id = ?
             ORDER BY timestamp DESC
@@ -270,6 +296,13 @@ def load_user_posts(ig_user_id: str, db_path: Path = DB_PATH) -> pd.DataFrame:
     df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
     for col in ("likes", "comments", "saves", "shares", "reach"):
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).astype(int)
+    df["insights_available"] = (
+        pd.to_numeric(df.get("insights_available", 1), errors="coerce").fillna(1).astype(int).astype(bool)
+    )
     df["media_type"] = df["media_type"].astype(str).str.lower()
+    df["media_product_type"] = df.get("media_product_type", "").fillna("").astype(str).str.upper()
+    df["media_url"] = df.get("media_url", "").fillna("").astype(str)
+    df["thumbnail_url"] = df.get("thumbnail_url", "").fillna("").astype(str)
+    df["permalink"] = df.get("permalink", "").fillna("").astype(str)
     df["caption"] = df["caption"].fillna("").astype(str)
     return df
