@@ -57,6 +57,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 long_lived_token TEXT,
                 token_expires_at TEXT,
                 follower_count INTEGER NOT NULL DEFAULT 0,
+                media_count INTEGER,
                 account_multiplier REAL NOT NULL DEFAULT 1.0,
                 last_synced TEXT NOT NULL
             )
@@ -85,6 +86,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
         _ensure_column(conn, "users", "profile_pic", "TEXT")
         _ensure_column(conn, "users", "long_lived_token", "TEXT")
         _ensure_column(conn, "users", "token_expires_at", "TEXT")
+        _ensure_column(conn, "users", "media_count", "INTEGER")
         if "profile_picture_url" in user_cols:
             conn.execute(
                 """
@@ -120,11 +122,13 @@ def save_user_session(
     profile_pic: Optional[str] = None,
     token_expires_at: Optional[str] = None,
     last_synced: Optional[str] = None,
+    media_count: Optional[int] = None,
     db_path: Path = DB_PATH,
 ) -> None:
     """Insert or update a connected Instagram creator session and 60-day token."""
     init_db(db_path)
     synced_ts = last_synced or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    safe_media_count = int(media_count) if media_count is not None else None
 
     with _get_connection(db_path) as conn:
         user_cols = _get_table_columns(conn, "users")
@@ -135,6 +139,7 @@ def save_user_session(
             "long_lived_token",
             "token_expires_at",
             "follower_count",
+            "media_count",
             "account_multiplier",
             "last_synced",
         ]
@@ -145,6 +150,7 @@ def save_user_session(
             str(long_lived_token or ""),
             str(token_expires_at or ""),
             int(follower_count),
+            safe_media_count,
             float(account_multiplier),
             synced_ts,
         ]
@@ -178,7 +184,7 @@ def get_user_session(ig_user_id: str, db_path: Path = DB_PATH) -> Optional[Dict[
         row = conn.execute(
             """
             SELECT ig_user_id, username, profile_pic, long_lived_token,
-                   token_expires_at, follower_count, account_multiplier, last_synced
+                   token_expires_at, follower_count, media_count, account_multiplier, last_synced
             FROM users
             WHERE ig_user_id = ?
             """,

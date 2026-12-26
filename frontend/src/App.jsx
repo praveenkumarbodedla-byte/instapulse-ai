@@ -30,11 +30,7 @@ export default function App() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState('')
 
-  // Account-scoped Overview state (reset on account switch / sign-out)
-  const [dateRange, setDateRange] = useState('30d')
-  const [sortMode, setSortMode] = useState('top')
-  const [selectedReelId, setSelectedReelId] = useState(null)
-  const [focusedPost, setFocusedPost] = useState(null)
+  // Account-scoped Overview scroll ref
   const overviewScrollRef = useRef(0)
 
   // Lifted Caption Studio draft state (preserved across tab switches)
@@ -47,10 +43,6 @@ export default function App() {
   const refreshAttemptedRef = useRef(false)
 
   const resetWorkspaceState = () => {
-    setDateRange('30d')
-    setSortMode('top')
-    setSelectedReelId(null)
-    setFocusedPost(null)
     setDraftCaption('')
     setMediaType('reel')
     setStudioContext('')
@@ -247,25 +239,6 @@ export default function App() {
     })
   }
 
-  const handleWriteSimilar = (reel) => {
-    const captionText = String(reel?.caption || '').trim()
-    const draft = captionText
-      ? `Inspired by this Reel:\n${captionText}`
-      : 'Write a fresh hook inspired by your top-performing Reel.'
-    const shortTitle = captionText
-      ? captionText.split('\n')[0].slice(0, 48)
-      : 'Selected Reel'
-    requestIdeaIntoStudio({
-      draft,
-      label: shortTitle,
-    })
-  }
-
-  const handleViewInsights = (reel) => {
-    setFocusedPost(reel || null)
-    handleChangeView('analytics')
-  }
-
   const handleDisconnect = () => {
     oauthAttemptedRef.current = false
     refreshAttemptedRef.current = false
@@ -369,7 +342,7 @@ export default function App() {
 
       <div className="flex-1 md:pl-[76px] min-w-0 flex flex-col">
         {activeView === 'overview' ? (
-          <>
+          <div key="overview" className="ov-page-enter flex-1 flex flex-col">
             {error && (
               <div className="px-5 sm:px-8 lg:px-12 pt-3 bg-[#060708]">
                 <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-100 flex items-center justify-between gap-3">
@@ -386,30 +359,20 @@ export default function App() {
             )}
             <OverviewView
               profile={session.profile}
-              analytics={session.analytics}
-              dateRange={dateRange}
-              onChangeDateRange={setDateRange}
-              sortMode={sortMode}
-              onChangeSortMode={setSortMode}
-              selectedReelId={selectedReelId}
-              onSelectReelId={setSelectedReelId}
               isRefreshing={isRefreshing}
               onManualRefresh={handleManualRefresh}
               onDisconnect={handleDisconnect}
               onOpenStudio={handleOpenStudioPreservingDraft}
               onSelectIdea={handleSelectIdea}
-              onWriteSimilar={handleWriteSimilar}
-              onViewInsights={handleViewInsights}
             />
-          </>
+          </div>
         ) : (
-          <div className="relative flex-1 flex flex-col bg-[#050605] pb-20 md:pb-8">
+          <div key={activeView} className="ov-page-enter relative flex-1 flex flex-col bg-[#050605] pb-20 md:pb-8">
             <div className="dash-spotlight" aria-hidden="true" />
             <div className="relative z-10 flex-1 flex flex-col">
               <OverviewHeader
                 profile={session.profile}
                 viewLabel={currentViewLabel}
-                showDateFilter={false}
                 isRefreshing={isRefreshing}
                 onManualRefresh={handleManualRefresh}
                 onDisconnect={handleDisconnect}
@@ -434,8 +397,6 @@ export default function App() {
                   <AnalyticsView
                     profile={session.profile}
                     analytics={session.analytics}
-                    focusedPost={focusedPost}
-                    onClearFocus={() => setFocusedPost(null)}
                   />
                 ) : (
                   <CoPilotView

@@ -363,6 +363,12 @@ def _activate_and_build_session(
     ig_user_id = str(profile["ig_user_id"])
     username = str(profile["username"])
     follower_count = int(profile["follower_count"])
+    raw_media_count = profile.get("media_count")
+    media_count: Optional[int] = (
+        int(raw_media_count)
+        if raw_media_count is not None and not isinstance(raw_media_count, bool)
+        else None
+    )
     profile_pic = str(profile.get("profile_pic", "") or "")
     last_synced = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -373,6 +379,7 @@ def _activate_and_build_session(
         username=username,
         long_lived_token=long_lived_token,
         follower_count=follower_count,
+        media_count=media_count,
         account_multiplier=account_multiplier,
         profile_pic=profile_pic,
         token_expires_at=token_expires_at,
@@ -398,6 +405,7 @@ def _activate_and_build_session(
             "ig_user_id": ig_user_id,
             "username": username,
             "follower_count": follower_count,
+            "media_count": media_count,
             "account_multiplier": round(float(account_multiplier), 2),
             "profile_pic": profile_pic,
             "profile_picture_url": profile_pic,

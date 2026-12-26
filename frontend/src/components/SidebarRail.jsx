@@ -86,21 +86,27 @@ export default function SidebarRail({
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
               const isActive = activeView === id
               return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onChangeView(id)}
-                  title={label}
-                  aria-label={label}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`ov-focus w-11 h-11 rounded-[14px] flex items-center justify-center transition-all duration-180 cursor-pointer ${
-                    isActive
-                      ? 'bg-[#D4FF39] text-[#060708] shadow-[0_8px_24px_-8px_rgba(212,255,57,0.45)]'
-                      : 'text-[#CDCDCF] hover:text-[#FAFBF6] hover:bg-white/[0.07]'
-                  }`}
-                >
-                  <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.2 : 1.8} />
-                </button>
+                <div key={id} className="relative group">
+                  <button
+                    type="button"
+                    onClick={() => onChangeView(id)}
+                    aria-label={label}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`ov-focus w-11 h-11 rounded-[14px] flex items-center justify-center transition-all duration-200 cursor-pointer ${
+                      isActive
+                        ? 'bg-[#D4FF39] text-[#060708] shadow-[0_8px_24px_-8px_rgba(212,255,57,0.45)]'
+                        : 'text-[#CDCDCF] hover:text-[#FAFBF6] hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.2 : 1.8} />
+                  </button>
+                  <span
+                    role="tooltip"
+                    className="ov-glass-panel pointer-events-none absolute left-14 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#FAFBF6] whitespace-nowrap opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-within:opacity-100 group-focus-within:translate-x-0 transition-all duration-150 z-50"
+                  >
+                    {label}
+                  </span>
+                </div>
               )
             })}
           </nav>
@@ -124,14 +130,16 @@ export default function SidebarRail({
           </button>
 
           {menuOpen && (
-            <div className="absolute left-14 bottom-0 w-64 rounded-2xl bg-[#101214] border border-white/[0.12] p-3 shadow-[0_20px_50px_rgba(0,0,0,0.85)] z-50">
+            <div className="ov-glass-panel absolute left-14 bottom-0 w-64 rounded-2xl p-3 shadow-[0_20px_50px_rgba(0,0,0,0.85)] z-50">
               <div className="px-2.5 py-2 border-b border-white/[0.08] mb-2">
                 <div className="text-sm font-semibold text-[#FAFBF6] truncate">
                   @{profile?.username || 'instagram'}
                 </div>
                 <div className="text-xs text-[#CDCDCF] mt-0.5 tabular-nums">
-                  {Number(profile?.follower_count || 0).toLocaleString()} followers ·{' '}
-                  {Number(profile?.account_multiplier || 1).toFixed(2)}× impact
+                  {profile?.media_count !== null && profile?.media_count !== undefined
+                    ? `${Number(profile.media_count).toLocaleString()} posts · `
+                    : ''}
+                  {Number(profile?.follower_count || 0).toLocaleString()} followers
                 </div>
               </div>
 

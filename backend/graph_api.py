@@ -229,7 +229,7 @@ def fetch_live_instagram_data(
     if not access_token:
         raise ValueError("A valid access_token is required.")
 
-    ig_fields = "id,username,followers_count,profile_picture_url"
+    ig_fields = "id,username,followers_count,media_count,profile_picture_url"
     page_fields = (
         f"id,name,access_token,"
         f"instagram_business_account{{{ig_fields}}},"
@@ -335,6 +335,12 @@ def fetch_live_instagram_data(
     ig_user_id = str(ig_account["id"])
     username = str(ig_account.get("username", "instagram_creator"))
     follower_count = int(ig_account.get("followers_count", 0) or 0)
+    raw_media_count = ig_account.get("media_count")
+    media_count: int | None = (
+        int(raw_media_count)
+        if raw_media_count is not None and str(raw_media_count).strip() != ""
+        else None
+    )
     profile_pic = str(ig_account.get("profile_picture_url", "") or "")
 
     # Pull fresh profile details directly from the IG node.
@@ -348,6 +354,11 @@ def fetch_live_instagram_data(
             prof_data = prof_resp.json()
             username = str(prof_data.get("username", username))
             follower_count = int(prof_data.get("followers_count", follower_count) or 0)
+            if "media_count" in prof_data and prof_data.get("media_count") is not None:
+                try:
+                    media_count = int(prof_data["media_count"])
+                except (ValueError, TypeError):
+                    pass
             profile_pic = str(prof_data.get("profile_picture_url", profile_pic) or "")
     except requests.RequestException:
         pass
@@ -356,6 +367,7 @@ def fetch_live_instagram_data(
         "ig_user_id": ig_user_id,
         "username": username,
         "follower_count": follower_count,
+        "media_count": media_count,
         "profile_pic": profile_pic,
     }
 
