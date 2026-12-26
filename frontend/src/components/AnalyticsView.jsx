@@ -17,14 +17,36 @@ const FORMAT_BADGES = {
   Image: 'bg-[#FFD166]/20 text-[#FFD166] border-[#FFD166]/40',
 }
 
+const HEATMAP_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const TIME_SLOTS = [
+  { hour: 6, label: '6 AM' },
+  { hour: 9, label: '9 AM' },
+  { hour: 12, label: '12 PM' },
+  { hour: 15, label: '3 PM' },
+  { hour: 18, label: '6 PM' },
+  { hour: 21, label: '9 PM' },
+  { hour: 0, label: '12 AM' },
+]
+
+function bucketHourToSlot(hr) {
+  const h = ((Number(hr) % 24) + 24) % 24
+  if (h >= 23 || h < 3) return 0
+  if (h >= 3 && h < 8) return 6
+  if (h >= 8 && h < 11) return 9
+  if (h >= 11 && h < 14) return 12
+  if (h >= 14 && h < 17) return 15
+  if (h >= 17 && h < 20) return 18
+  return 21
+}
+
 function getHeatBg(value, minVal, maxVal, count) {
-  if (!count || count <= 0) return 'rgba(255, 255, 255, 0.035)'
+  if (!count || count <= 0) return 'rgba(255, 255, 255, 0.045)'
   const range = Math.max(maxVal - minVal, 1)
   const norm = Math.max(0, Math.min(1, (value - minVal) / range))
-  if (norm < 0.25) return 'rgba(0, 245, 212, 0.24)'
-  if (norm < 0.5) return 'rgba(0, 245, 212, 0.58)'
-  if (norm < 0.78) return 'rgba(255, 209, 102, 0.82)'
-  return 'linear-gradient(135deg, #FF5E3A, #FFD166)'
+  if (norm < 0.25) return 'rgba(15, 118, 110, 0.42)'
+  if (norm < 0.5) return 'rgba(16, 185, 129, 0.62)'
+  if (norm < 0.78) return 'rgba(245, 158, 11, 0.78)'
+  return 'linear-gradient(135deg, #FF6B2B, #FFD166)'
 }
 
 function cleanDriverLabel(label) {
@@ -48,12 +70,33 @@ export default function AnalyticsView({ profile, analytics }) {
     recent_posts: recentPosts = [],
   } = analytics
 
-  const cellMap = useMemo(() => {
-    const map = new Map()
+  // Always map backend cells onto a full 7-day x 7-slot grid so the heatmap never collapses.
+  const { slotMap, slotMin, slotMax, hasPopulatedSlots } = useMemo(() => {
+    const accum = new Map()
     ;(heatmap?.cells || []).forEach((c) => {
-      map.set(`${c.day}-${c.hour}`, c)
+      if (!c.post_count || c.post_count <= 0) return
+      const slotHr = bucketHourToSlot(c.hour)
+      const key = `${c.day}-${slotHr}`
+      const prev = accum.get(key) || { reachSum: 0, count: 0, day: c.day, hour: slotHr }
+      prev.reachSum += Number(c.avg_reach || 0) * Number(c.post_count || 1)
+      prev.count += Number(c.post_count || 1)
+      accum.set(key, prev)
     })
-    return map
+
+    const map = new Map()
+    const vals = []
+    accum.forEach((v, k) => {
+      const avg = Math.round(v.reachSum / Math.max(v.count, 1))
+      vals.push(avg)
+      map.set(k, { day: v.day, hour: v.hour, avg_reach: avg, post_count: v.count })
+    })
+
+    return {
+      slotMap: map,
+      slotMin: vals.length ? Math.min(...vals) : 0,
+      slotMax: vals.length ? Math.max(...vals) : 0,
+      hasPopulatedSlots: vals.length > 0,
+    }
   }, [heatmap])
 
   const actionableSum = impActionable.reduce((acc, item) => acc + (item.importance || 0), 0)
@@ -139,91 +182,83 @@ export default function AnalyticsView({ profile, analytics }) {
             </div>
           </div>
 
-          {heatmap.hours.length === 0 ? (
-            <div className="flex-1 min-h-[240px] neu-console flex flex-col items-center justify-center text-center p-6">
-              <Flame className="w-7 h-7 text-[#FF5E3A]/80 mb-2.5" />
-              <div className="font-display text-sm font-bold text-[#F8FAFC]">No Heatmap Slots Yet</div>
-              <div className="text-xs text-[#F8FAFC]/55 mt-1">
-                Peak hours ignite once posts are synced.
+          <div className="overflow-x-auto pb-2">
+            <div className="min-w-[490px]">
+              <div
+                className="grid gap-1.5 mb-2"
+                style={{ gridTemplateColumns: `46px repeat(${TIME_SLOTS.length}, minmax(0, 1fr))` }}
+              >
+                <div />
+                {TIME_SLOTS.map((slot) => (
+                  <div key={slot.hour} className="text-center text-[10px] font-tabular text-[#F8FAFC]/50">
+                    {slot.label}
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                {HEATMAP_DAYS.map((day) => (
+                  <div
+                    key={day}
+                    className="grid gap-1.5 items-center"
+                    style={{ gridTemplateColumns: `46px repeat(${TIME_SLOTS.length}, minmax(0, 1fr))` }}
+                  >
+                    <div className="text-[11px] font-semibold text-[#F8FAFC]/70">
+                      {day.slice(0, 3)}
+                    </div>
+                    {TIME_SLOTS.map((slot) => {
+                      const cell = slotMap.get(`${day}-${slot.hour}`) || {
+                        day,
+                        hour: slot.hour,
+                        slotLabel: slot.label,
+                        avg_reach: 0,
+                        post_count: 0,
+                      }
+                      const bg = getHeatBg(cell.avg_reach, slotMin, slotMax, cell.post_count)
+                      const isHovered =
+                        hoveredCell?.day === day && hoveredCell?.hour === slot.hour
+                      return (
+                        <button
+                          key={`${day}-${slot.hour}`}
+                          type="button"
+                          onMouseEnter={() => setHoveredCell({ ...cell, slotLabel: slot.label })}
+                          onMouseLeave={() => setHoveredCell(null)}
+                          style={{ background: bg }}
+                          className={`h-8 rounded-lg border transition-all cursor-default ${
+                            isHovered
+                              ? 'border-[#F8FAFC] scale-110 z-10 shadow-lg shadow-[#00F5D4]/30'
+                              : 'border-white/[0.06]'
+                          }`}
+                          aria-label={`${day} ${slot.label}`}
+                        />
+                      )
+                    })}
+                  </div>
+                ))}
               </div>
             </div>
-          ) : (
-            <div className="overflow-x-auto pb-2">
-              <div className="min-w-[490px]">
-                <div
-                  className="grid gap-1.5 mb-2"
-                  style={{ gridTemplateColumns: `46px repeat(${heatmap.hours.length}, minmax(0, 1fr))` }}
-                >
-                  <div />
-                  {heatmap.hours.map((hr) => (
-                    <div key={hr} className="text-center text-[10px] font-tabular text-[#F8FAFC]/45">
-                      {String(hr).padStart(2, '0')}h
-                    </div>
-                  ))}
-                </div>
+          </div>
 
-                <div className="space-y-1.5">
-                  {heatmap.days.map((day) => (
-                    <div
-                      key={day}
-                      className="grid gap-1.5 items-center"
-                      style={{ gridTemplateColumns: `46px repeat(${heatmap.hours.length}, minmax(0, 1fr))` }}
-                    >
-                      <div className="text-[11px] font-semibold text-[#F8FAFC]/65">
-                        {day.slice(0, 3)}
-                      </div>
-                      {heatmap.hours.map((hr) => {
-                        const cell = cellMap.get(`${day}-${hr}`) || {
-                          day,
-                          hour: hr,
-                          avg_reach: 0,
-                          post_count: 0,
-                        }
-                        const bg = getHeatBg(
-                          cell.avg_reach,
-                          heatmap.min_reach,
-                          heatmap.max_reach,
-                          cell.post_count
-                        )
-                        const isHovered =
-                          hoveredCell?.day === day && hoveredCell?.hour === hr
-                        return (
-                          <button
-                            key={`${day}-${hr}`}
-                            type="button"
-                            onMouseEnter={() => setHoveredCell(cell)}
-                            onMouseLeave={() => setHoveredCell(null)}
-                            style={{ background: bg }}
-                            className={`h-8 rounded-lg border transition-all cursor-default ${
-                              isHovered
-                                ? 'border-[#F8FAFC] scale-110 z-10 shadow-lg shadow-[#00F5D4]/35'
-                                : 'border-white/[0.06]'
-                            }`}
-                            aria-label={`${day} ${hr}:00`}
-                          />
-                        )
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="mt-4 pt-3 border-t border-white/[0.08] min-h-[28px] flex items-center justify-between text-xs">
+          <div className="mt-4 pt-3 border-t border-white/[0.08] min-h-[28px] flex flex-wrap items-center justify-between gap-2 text-xs">
             {hoveredCell ? (
               <div className="flex items-center gap-3">
                 <span className="font-tabular font-semibold text-[#F8FAFC]">
-                  {hoveredCell.day} · {String(hoveredCell.hour).padStart(2, '0')}:00
+                  {hoveredCell.day} · {hoveredCell.slotLabel}
                 </span>
                 {hoveredCell.post_count > 0 ? (
                   <span className="clay-lift px-2.5 py-0.5 font-tabular text-[11px] font-bold">
-                    {hoveredCell.avg_reach.toLocaleString()} avg reach
+                    {hoveredCell.avg_reach.toLocaleString()} avg reach ({hoveredCell.post_count})
                   </span>
                 ) : (
-                  <span className="text-[#F8FAFC]/45">Empty slot</span>
+                  <span className="text-[#F8FAFC]/45">No posts in this slot yet</span>
                 )}
               </div>
+            ) : !hasPopulatedSlots || recentPosts.length === 0 ? (
+              <span className="text-[#F8FAFC]/55">
+                Publish posts on{' '}
+                <strong className="text-[#F8FAFC]">@{profile?.username || 'your account'}</strong>{' '}
+                and click Refresh to populate your live heatmap
+              </span>
             ) : (
               <span className="text-[#F8FAFC]/50">Hover any slot for peak reach</span>
             )}

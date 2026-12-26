@@ -494,6 +494,140 @@ body {
 .drift-orb-a { animation: reactionDriftA 7s ease-in-out infinite; }
 .drift-orb-b { animation: reactionDriftB 8.2s ease-in-out infinite; }
 
+/* ============================================
+   Liquid Pulse Landing Theme (Velvet Black + Sunset/Rose/Violet)
+   ============================================ */
+.font-serif-italic {
+  font-family: "Playfair Display", Georgia, serif;
+  font-style: italic;
+}
+
+.lp-canvas {
+  position: relative;
+  background-color: #07050C;
+  overflow: hidden;
+}
+
+.lp-glow {
+  position: fixed;
+  inset: -10%;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 36% 42% at 64% 44%, rgba(255, 107, 43, 0.34), transparent 68%),
+    radial-gradient(ellipse 38% 40% at 78% 36%, rgba(236, 72, 153, 0.28), transparent 70%),
+    radial-gradient(ellipse 40% 42% at 86% 64%, rgba(124, 58, 237, 0.26), transparent 72%),
+    radial-gradient(ellipse 28% 24% at 14% 72%, rgba(255, 107, 43, 0.12), transparent 70%);
+  filter: blur(55px);
+}
+
+.lp-reel-text {
+  background: linear-gradient(100deg, #FF7B38 0%, #FF5555 55%, #EC4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lp-cta-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: linear-gradient(95deg, #FF6B2B 0%, #FF477E 52%, #EC4899 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.48),
+    inset 0 -4px 8px rgba(130, 15, 60, 0.42),
+    0 16px 36px -8px rgba(236, 72, 153, 0.55),
+    0 6px 20px -4px rgba(255, 107, 43, 0.42);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, filter 0.2s ease;
+}
+
+.lp-cta-btn:hover:not(:disabled) {
+  transform: scale(1.035) translateY(-1px);
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.58),
+    inset 0 -4px 8px rgba(130, 15, 60, 0.36),
+    0 22px 46px -8px rgba(236, 72, 153, 0.68),
+    0 8px 24px -4px rgba(255, 107, 43, 0.52);
+}
+
+.lp-cta-btn:active:not(:disabled) {
+  transform: scale(0.985) translateY(1px);
+}
+
+.lp-cta-btn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 55%;
+  height: 100%;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.38) 50%, transparent 100%);
+  transform: skewX(-22deg);
+  animation: prismSweep 4.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.lp-glass-panel {
+  background: rgba(18, 12, 28, 0.58);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 20px 50px -15px rgba(0, 0, 0, 0.8),
+    0 0 40px -18px rgba(236, 72, 153, 0.35);
+}
+
+/* Custom transparent range input overlaid on the tick slider */
+.lp-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 38% 34%, #FFFFFF 0%, #FFB0C8 32%, #EC4899 70%, #9D174D 100%);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 0 14px rgba(236, 72, 153, 0.95),
+    0 0 28px rgba(255, 107, 43, 0.65),
+    inset 0 1px 2px rgba(255, 255, 255, 0.9);
+  transition: transform 0.15s ease;
+}
+
+.lp-range::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+.lp-range::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 38% 34%, #FFFFFF 0%, #FFB0C8 32%, #EC4899 70%, #9D174D 100%);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 0 14px rgba(236, 72, 153, 0.95),
+    0 0 28px rgba(255, 107, 43, 0.65);
+}
+
+@keyframes lpPulseRibbon {
+  0%, 100% { filter: drop-shadow(0 0 14px rgba(236, 72, 153, 0.55)) drop-shadow(0 0 28px rgba(255, 107, 43, 0.35)); }
+  50% { filter: drop-shadow(0 0 22px rgba(236, 72, 153, 0.78)) drop-shadow(0 0 38px rgba(255, 107, 43, 0.52)); }
+}
+
+.lp-ribbon-glow {
+  animation: lpPulseRibbon 3.8s ease-in-out infinite;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
