@@ -399,6 +399,101 @@ body {
 .animate-rise { animation: cockpitRise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .animate-rise-delay { animation: cockpitRise 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both; }
 
+/* ============================================
+   Instagram Sunset-to-Violet Landing Scene
+   ============================================ */
+.ig-landing-scene {
+  position: relative;
+  background-color: #0A0712;
+  overflow: hidden;
+}
+
+.ig-landing-mesh {
+  position: fixed;
+  inset: -15%;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(100px);
+  background:
+    radial-gradient(ellipse 42% 38% at 18% 22%, rgba(245, 133, 41, 0.28), transparent 68%),
+    radial-gradient(ellipse 44% 40% at 82% 24%, rgba(221, 42, 123, 0.3), transparent 68%),
+    radial-gradient(ellipse 46% 42% at 72% 84%, rgba(129, 52, 175, 0.32), transparent 68%),
+    radial-gradient(ellipse 40% 36% at 24% 82%, rgba(81, 91, 212, 0.26), transparent 68%);
+  animation: causticWave 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.ig-sunset-text {
+  background: linear-gradient(95deg, #F58529 0%, #E1306C 52%, #DD2A7B 78%, #C084FC 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ig-clay-cta {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: linear-gradient(120deg, #F58529 0%, #DD2A7B 52%, #8134AF 100%);
+  color: #FFFFFF;
+  box-shadow:
+    inset 0 3px 6px rgba(255, 255, 255, 0.45),
+    inset 0 -5px 10px rgba(0, 0, 0, 0.38),
+    0 18px 40px -10px rgba(221, 42, 123, 0.58),
+    0 8px 20px -6px rgba(245, 133, 41, 0.38);
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.26s ease, filter 0.2s ease;
+}
+
+.ig-clay-cta:hover:not(:disabled) {
+  transform: scale(1.035) translateY(-2px);
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 3px 7px rgba(255, 255, 255, 0.55),
+    inset 0 -5px 10px rgba(0, 0, 0, 0.34),
+    0 24px 50px -10px rgba(221, 42, 123, 0.7),
+    0 12px 26px -6px rgba(245, 133, 41, 0.45);
+}
+
+.ig-clay-cta:active:not(:disabled) {
+  transform: scale(0.985) translateY(1px);
+}
+
+.ig-clay-cta::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.38) 50%, transparent 100%);
+  transform: skewX(-22deg);
+  animation: prismSweep 4.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.clay-reaction-orb {
+  border-radius: 9999px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.3),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.42),
+    0 16px 32px -10px rgba(0, 0, 0, 0.65);
+}
+
+@keyframes reactionDriftA {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-3deg); }
+  50% { transform: translate3d(0, -12px, 0) rotate(-1deg); }
+}
+@keyframes reactionDriftB {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(3deg); }
+  50% { transform: translate3d(0, 12px, 0) rotate(1deg); }
+}
+.drift-orb-a { animation: reactionDriftA 7s ease-in-out infinite; }
+.drift-orb-b { animation: reactionDriftB 8.2s ease-in-out infinite; }
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

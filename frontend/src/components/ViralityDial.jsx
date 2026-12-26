@@ -5,12 +5,18 @@ import { useId } from 'react'
  * Brushed dark-titanium bezel, 36 precision tick marks, subtle aperture blades,
  * and glowing Amber -> Coral -> Electric Cyan LED ring.
  */
-export default function ViralityDial({ score = 94, size = 148, label = 'VIRALITY' }) {
+export default function ViralityDial({
+  score = 94,
+  size = 148,
+  label = 'VIRALITY',
+  variant = 'solar',
+}) {
   const uid = useId().replace(/:/g, '')
   const clamped = Math.max(0, Math.min(100, Math.round(Number(score) || 0)))
   const radius = 38.5
   const circumference = 2 * Math.PI * radius
   const dashOffset = circumference * (1 - clamped / 100)
+  const isInstagram = variant === 'instagram'
 
   const ticks = Array.from({ length: 36 }, (_, i) => {
     const angle = (i * 10 - 90) * (Math.PI / 180)
@@ -49,9 +55,20 @@ export default function ViralityDial({ score = 94, size = 148, label = 'VIRALITY
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <defs>
             <linearGradient id={`vd-grad-${uid}`} x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#FF5E3A" />
-              <stop offset="48%" stopColor="#FFD166" />
-              <stop offset="100%" stopColor="#00F5D4" />
+              {isInstagram ? (
+                <>
+                  <stop offset="0%" stopColor="#F58529" />
+                  <stop offset="35%" stopColor="#DD2A7B" />
+                  <stop offset="72%" stopColor="#8134AF" />
+                  <stop offset="100%" stopColor="#515BD4" />
+                </>
+              ) : (
+                <>
+                  <stop offset="0%" stopColor="#FF5E3A" />
+                  <stop offset="48%" stopColor="#FFD166" />
+                  <stop offset="100%" stopColor="#00F5D4" />
+                </>
+              )}
             </linearGradient>
             <filter id={`vd-glow-${uid}`} x="-30%" y="-30%" width="160%" height="160%">
               <feGaussianBlur stdDeviation="2.2" result="blur" />
@@ -72,7 +89,9 @@ export default function ViralityDial({ score = 94, size = 148, label = 'VIRALITY
               y2={t.y2}
               stroke={
                 t.major
-                  ? 'rgba(0,245,212,0.85)'
+                  ? isInstagram
+                    ? 'rgba(245,133,41,0.85)'
+                    : 'rgba(0,245,212,0.85)'
                   : t.mid
                   ? 'rgba(248,250,252,0.45)'
                   : 'rgba(248,250,252,0.2)'
@@ -136,7 +155,11 @@ export default function ViralityDial({ score = 94, size = 148, label = 'VIRALITY
           <span className="font-tabular text-2xl sm:text-3xl font-bold text-[#F8FAFC] leading-none">
             {clamped}
           </span>
-          <span className="font-tabular text-[8px] font-bold tracking-[0.18em] text-[#00F5D4] mt-1">
+          <span
+            className={`font-tabular text-[8px] font-bold tracking-[0.18em] mt-1 ${
+              isInstagram ? 'text-[#F58529]' : 'text-[#00F5D4]'
+            }`}
+          >
             {label}
           </span>
         </div>

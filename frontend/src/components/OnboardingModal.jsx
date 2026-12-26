@@ -2,9 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Instagram,
   ArrowRight,
-  Zap,
-  Target,
-  Sparkles,
   Loader2,
   TrendingUp,
   Clock,
@@ -16,17 +13,17 @@ import LiquidGlassCard from './LiquidGlassCard'
 import ViralityDial from './ViralityDial'
 
 const HEAT_MATRIX = [
-  [0.14, 0.28, 0.44, 0.3, 0.56, 0.36, 0.18],
-  [0.28, 0.54, 0.78, 0.65, 0.92, 0.72, 0.4],
-  [0.24, 0.62, 0.98, 0.84, 0.9, 0.66, 0.32],
-  [0.16, 0.4, 0.58, 0.48, 0.62, 0.42, 0.2],
+  [0.16, 0.3, 0.45, 0.32, 0.58, 0.36, 0.2],
+  [0.32, 0.56, 0.78, 0.64, 0.92, 0.72, 0.4],
+  [0.24, 0.64, 0.98, 0.84, 0.9, 0.68, 0.34],
+  [0.16, 0.4, 0.56, 0.46, 0.62, 0.42, 0.2],
 ]
 
-function previewHeatFill(v) {
-  if (v > 0.86) return 'linear-gradient(135deg, #FF5E3A, #FFD166)'
-  if (v > 0.68) return 'rgba(0, 245, 212, 0.82)'
-  if (v > 0.46) return 'rgba(0, 245, 212, 0.42)'
-  if (v > 0.26) return 'rgba(255, 94, 58, 0.34)'
+function igHeatFill(v) {
+  if (v > 0.86) return 'linear-gradient(135deg, #F58529, #DD2A7B)'
+  if (v > 0.68) return 'rgba(221, 42, 123, 0.8)'
+  if (v > 0.46) return 'rgba(129, 52, 175, 0.62)'
+  if (v > 0.28) return 'rgba(81, 91, 212, 0.44)'
   return 'rgba(255, 255, 255, 0.06)'
 }
 
@@ -39,7 +36,6 @@ export default function OnboardingModal({
 }) {
   const [oauthLoading, setOauthLoading] = useState(false)
   const [oauthError, setOauthError] = useState('')
-  const [tilt, setTilt] = useState({ rx: 6, ry: 0 })
   const popupRef = useRef(null)
   const pollRef = useRef(null)
 
@@ -55,20 +51,6 @@ export default function OnboardingModal({
       pollRef.current = null
     }
   }, [isWaitingForOAuth])
-
-  const handleStageMouseMove = (e) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const px = (e.clientX - rect.left) / rect.width - 0.5
-    const py = (e.clientY - rect.top) / rect.height - 0.5
-    setTilt({
-      rx: Math.max(-7, Math.min(10, 4 - py * 12)),
-      ry: Math.max(-10, Math.min(10, px * 14)),
-    })
-  }
-
-  const handleStageMouseLeave = () => {
-    setTilt({ rx: 6, ry: 0 })
-  }
 
   const handleConnect = async () => {
     setOauthError('')
@@ -132,38 +114,100 @@ export default function OnboardingModal({
   const displayError = oauthError || error
 
   return (
-    <div
-      className="cockpit-canvas flex flex-col justify-between px-4 sm:px-6 py-5 lg:h-screen lg:overflow-hidden"
-      onMouseMove={handleStageMouseMove}
-      onMouseLeave={handleStageMouseLeave}
-    >
-      {/* Animated caustic light waves */}
-      <div className="caustic-layer" />
-      <div className="caustic-layer-b" />
+    <div className="ig-landing-scene min-h-screen lg:h-screen flex items-center justify-center px-4 sm:px-6 py-8">
+      {/* Instagram Sunset-to-Violet Aurora Mesh */}
+      <div className="ig-landing-mesh" />
 
-      {/* Top Floating Liquid-Glass Header */}
-      <header className="relative z-10 flex justify-center animate-rise">
-        <LiquidGlassCard className="!rounded-full px-5 py-2.5 inline-flex items-center gap-3">
-          <InstaPulseLogo size="sm" slash />
+      {/* Giant 3D Liquid-Glass Instagram Camera Emblem Watermark */}
+      <div
+        className="pointer-events-none fixed inset-0 flex items-center justify-center z-0"
+        aria-hidden="true"
+      >
+        <svg
+          viewBox="0 0 240 240"
+          className="w-[460px] h-[460px] sm:w-[620px] sm:h-[620px] opacity-15 blur-[1px]"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <linearGradient id="ig-watermark-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#F58529" />
+              <stop offset="35%" stopColor="#DD2A7B" />
+              <stop offset="70%" stopColor="#8134AF" />
+              <stop offset="100%" stopColor="#515BD4" />
+            </linearGradient>
+          </defs>
+          <rect
+            x="16"
+            y="16"
+            width="208"
+            height="208"
+            rx="58"
+            stroke="url(#ig-watermark-grad)"
+            strokeWidth="12"
+            fill="rgba(255,255,255,0.02)"
+          />
+          <circle
+            cx="120"
+            cy="120"
+            r="48"
+            stroke="url(#ig-watermark-grad)"
+            strokeWidth="12"
+          />
+          <circle cx="176" cy="64" r="11" fill="url(#ig-watermark-grad)" />
+        </svg>
+      </div>
+
+      {/* 4 Floating 3D Claymorphic Instagram Reaction Orbs in Background Corners */}
+      <div className="pointer-events-none hidden md:flex items-center gap-2 clay-reaction-orb drift-orb-a px-4 py-2 text-xs font-semibold text-[#F8FAFC] fixed top-[13%] left-[7%] z-0">
+        <span>❤️</span>
+        <span className="font-tabular">+2.4K</span>
+        <span className="text-[#F8FAFC]/70">Likes</span>
+      </div>
+
+      <div className="pointer-events-none hidden md:flex items-center gap-2 clay-reaction-orb drift-orb-b px-4 py-2 text-xs font-semibold text-[#F8FAFC] fixed top-[16%] right-[7%] z-0">
+        <span>🔖</span>
+        <span className="font-tabular">890</span>
+        <span className="text-[#F8FAFC]/70">Saves</span>
+      </div>
+
+      <div className="pointer-events-none hidden md:flex items-center gap-2 clay-reaction-orb drift-orb-b px-4 py-2 text-xs font-semibold text-[#F8FAFC] fixed bottom-[12%] left-[8%] z-0">
+        <span>📈</span>
+        <span className="font-tabular text-emerald-300">+142%</span>
+        <span className="text-[#F8FAFC]/70">Reach</span>
+      </div>
+
+      <div className="pointer-events-none hidden md:flex items-center gap-2 clay-reaction-orb drift-orb-a px-4 py-2 text-xs font-semibold text-[#F8FAFC] fixed bottom-[14%] right-[8%] z-0">
+        <span>🎬</span>
+        <span className="text-[#FFD166]">Reel Boost</span>
+      </div>
+
+      {/* Compact Centerpiece Multi-Morphism Studio Card */}
+      <div className="relative z-10 w-full max-w-4xl flex flex-col items-center text-center animate-rise">
+        {/* Top: Compact Studio Pill */}
+        <div className="glass-wing !rounded-full px-4 py-2 inline-flex items-center gap-2.5 mb-5">
+          <InstaPulseLogo size="sm" />
+          <span className="text-[10px] font-bold uppercase tracking-[0.14em] px-2 py-0.5 rounded-full bg-white/10 text-[#F8FAFC]/85">
+            Studio
+          </span>
           <span className="led-live" />
-        </LiquidGlassCard>
-      </header>
+        </div>
 
-      {/* Upper-Center Focal Headline + Centerpiece Jewel CTA */}
-      <section className="relative z-10 text-center max-w-4xl mx-auto my-4 sm:my-6 animate-rise">
-        <h1 className="font-display font-extrabold text-[40px] sm:text-6xl lg:text-[68px] leading-[0.98] tracking-tight mb-4">
-          <span className="block text-[#F8FAFC]">Decode The Algorithm.</span>
-          <span className="block solar-gradient-text">Engineer Virality.</span>
+        {/* Sleek Single-Line Headline */}
+        <h1 className="font-sans text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[#F8FAFC] leading-tight mb-3">
+          Turn Instagram Data Into{' '}
+          <span className="ig-sunset-text">Viral Reach.</span>
         </h1>
 
-        <p className="text-sm sm:text-base text-[#F8FAFC]/65 font-medium mb-6">
-          Your live Instagram intelligence &amp; AI caption engine.
+        {/* Concise Sub-line */}
+        <p className="text-sm md:text-base text-slate-300/80 max-w-xl mb-6">
+          AI reach predictor &amp; caption studio built on your live insights.
         </p>
 
-        {/* Optional Status / Error */}
+        {/* Status / Error Feedback */}
         {isWaitingForOAuth && (
-          <div className="mb-4 mx-auto inline-flex items-center gap-3 glass-wing !rounded-full px-4 py-2 text-xs">
-            <Loader2 className="w-3.5 h-3.5 text-[#00F5D4] animate-spin" />
+          <div className="mb-4 inline-flex items-center gap-3 glass-wing !rounded-full px-4 py-2 text-xs">
+            <Loader2 className="w-3.5 h-3.5 text-[#F58529] animate-spin" />
             <span className="text-[#F8FAFC] font-medium">Waiting for Instagram...</span>
             <button
               type="button"
@@ -176,66 +220,56 @@ export default function OnboardingModal({
         )}
 
         {displayError && (
-          <div className="mb-4 mx-auto max-w-md rounded-full border border-[#FF5E3A]/45 bg-[#FF5E3A]/15 backdrop-blur-xl px-4 py-2 text-xs text-[#F8FAFC]">
+          <div className="mb-4 max-w-md rounded-full border border-[#DD2A7B]/45 bg-[#DD2A7B]/15 backdrop-blur-xl px-4 py-2 text-xs text-[#F8FAFC]">
             {displayError}
           </div>
         )}
 
-        {/* Centerpiece Sculptural 3D Claymorphic-Liquid-Glass Jewel CTA */}
-        <div className="flex justify-center">
-          <button
-            onClick={handleConnect}
-            disabled={oauthLoading || isLoading || isWaitingForOAuth}
-            className="clay-jewel-cta px-8 py-4 font-display font-extrabold text-base sm:text-lg inline-flex items-center gap-3 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
-          >
-            <span className="w-8 h-8 rounded-full bg-[#05050A]/20 flex items-center justify-center shadow-inner">
-              {oauthLoading || isWaitingForOAuth ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Instagram className="w-4.5 h-4.5" />
-              )}
-            </span>
-            <span>
-              {oauthLoading
-                ? 'Opening...'
-                : isWaitingForOAuth
-                ? 'Authorizing...'
-                : 'Connect with Instagram'}
-            </span>
-            {!oauthLoading && !isWaitingForOAuth && <ArrowRight className="w-5 h-5" />}
-          </button>
-        </div>
-      </section>
+        {/* Center Action: Tactile 3D Claymorphic + Liquid Glass Button */}
+        <button
+          onClick={handleConnect}
+          disabled={oauthLoading || isLoading || isWaitingForOAuth}
+          className="ig-clay-cta px-7 py-3.5 font-sans font-bold text-sm sm:text-base inline-flex items-center gap-2.5 mb-7 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
+        >
+          <span className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center shadow-inner">
+            {oauthLoading || isWaitingForOAuth ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Instagram className="w-4 h-4" />
+            )}
+          </span>
+          <span>
+            {oauthLoading
+              ? 'Opening...'
+              : isWaitingForOAuth
+              ? 'Authorizing...'
+              : 'Connect with Instagram'}
+          </span>
+          {!oauthLoading && !isWaitingForOAuth && <ArrowRight className="w-4.5 h-4.5" />}
+        </button>
 
-      {/* Lower-Center 3D Orbiting Multi-Morphism Cockpit Deck */}
-      <section className="relative z-10 w-full max-w-5xl mx-auto animate-rise-delay pb-1">
-        <div style={{ perspective: '1200px' }}>
-          <div
-            style={{
-              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              transition: 'transform 0.25s ease-out',
-            }}
-            className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center"
-          >
-            {/* Left Wing — Frosted Glassmorphic Heatmap Card */}
-            <div className="md:col-span-4 glass-wing p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#F8FAFC]/70">
-                  Activity Grid
+        {/* Bottom Mini-Console: Compact 3-Column Glass & Neumorphic Deck */}
+        <LiquidGlassCard className="w-full p-5 sm:p-6 animate-rise-delay">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center text-left">
+            {/* Left: Frosted Glassmorphic Mini Activity Heatmap */}
+            <div className="glass-wing p-4 space-y-2.5 h-full flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[#F8FAFC]/80">
+                  Activity Heatmap
                 </span>
-                <span className="glass-keycap !rounded-full px-2.5 py-0.5 text-[10px] font-bold text-[#FFD166] inline-flex items-center gap-1">
+                <span className="glass-keycap !rounded-full px-2 py-0.5 text-[10px] font-semibold text-[#FFD166] inline-flex items-center gap-1 whitespace-nowrap">
                   <Clock className="w-2.5 h-2.5" />
                   Peak: Tue 8 PM
                 </span>
               </div>
               <div className="space-y-1.5">
                 {HEAT_MATRIX.map((row, rIdx) => (
-                  <div key={rIdx} className="grid grid-cols-7 gap-1.5">
+                  <div key={rIdx} className="grid grid-cols-7 gap-1">
                     {row.map((val, cIdx) => (
                       <div
                         key={cIdx}
-                        style={{ background: previewHeatFill(val) }}
-                        className="h-5 rounded-[6px] border border-white/[0.07]"
+                        style={{ background: igHeatFill(val) }}
+                        className="h-4 rounded-[5px] border border-white/[0.06]"
                       />
                     ))}
                   </div>
@@ -243,64 +277,41 @@ export default function OnboardingModal({
               </div>
             </div>
 
-            {/* Center Piece — Skeuomorphic Camera-Aperture & Virality Dial */}
-            <LiquidGlassCard className="md:col-span-4 p-5 flex flex-col items-center justify-center relative">
-              <div className="w-full flex items-center justify-between mb-2">
-                <span className="inline-flex items-center gap-1.5 font-tabular text-[10px] uppercase tracking-[0.14em] text-[#00F5D4]">
-                  <span className="led-live" />
-                  Telemetry
-                </span>
-                <span className="font-tabular text-[10px] text-[#F8FAFC]/50">CH-01</span>
-              </div>
-              <ViralityDial score={94} size={142} label="VIRALITY" />
-            </LiquidGlassCard>
+            {/* Middle: Skeuomorphic Metallic-Bezel Virality Dial (94) */}
+            <div className="flex flex-col items-center justify-center py-1">
+              <ViralityDial score={94} size={132} label="VIRALITY" variant="instagram" />
+            </div>
 
-            {/* Right Wing — Neumorphic Recessed Caption Console + Floating Claymorphic Lift Pill */}
-            <div className="md:col-span-4 relative pt-3 md:pt-0">
-              <span className="clay-lift absolute -top-1 right-3 z-20 px-3.5 py-1 text-[11px] font-bold font-tabular inline-flex items-center gap-1">
+            {/* Right: Neumorphic Recessed Before/After Caption + Claymorphic Lift Badge */}
+            <div className="relative pt-2.5 md:pt-0">
+              <span className="clay-lift absolute -top-2.5 right-3 z-20 px-3 py-0.5 text-[10px] font-bold font-tabular inline-flex items-center gap-1">
                 <TrendingUp className="w-3 h-3" />
                 +142% Lift
               </span>
-              <div className="neu-console p-4 space-y-2.5">
+              <div className="neu-console p-4 space-y-2">
                 <div className="flex items-center gap-2">
-                  <div className="titanium-bezel w-7 h-7 rounded-lg flex items-center justify-center">
-                    <Wand2 className="w-3.5 h-3.5 text-[#00F5D4]" />
+                  <div className="titanium-bezel w-6 h-6 rounded-lg flex items-center justify-center">
+                    <Wand2 className="w-3 h-3 text-[#DD2A7B]" />
                   </div>
-                  <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#F8FAFC]/65">
-                    Caption Deck
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#F8FAFC]/70">
+                    Caption Studio
                   </span>
                 </div>
-                <div className="rounded-xl bg-black/40 border border-white/[0.05] px-3 py-2">
-                  <div className="font-tabular text-[9px] uppercase text-[#F8FAFC]/40">Before</div>
-                  <div className="text-xs text-[#F8FAFC]/55 truncate">&ldquo;New post&rdquo;</div>
+                <div className="rounded-xl bg-black/35 border border-white/[0.05] px-3 py-1.5">
+                  <div className="text-[9px] uppercase text-[#F8FAFC]/40">Before</div>
+                  <div className="text-xs text-[#F8FAFC]/55 truncate">&ldquo;New post up&rdquo;</div>
                 </div>
-                <div className="rounded-xl bg-gradient-to-r from-[#FF5E3A]/20 via-[#FFD166]/10 to-[#00F5D4]/20 border border-[#00F5D4]/35 px-3 py-2">
-                  <div className="font-tabular text-[9px] uppercase text-[#00F5D4]">After</div>
-                  <div className="text-xs font-semibold text-[#F8FAFC] truncate">
-                    &ldquo;3 hidden tricks...&rdquo;
+                <div className="rounded-xl bg-gradient-to-r from-[#F58529]/18 via-[#DD2A7B]/18 to-[#8134AF]/18 border border-[#DD2A7B]/40 px-3 py-1.5">
+                  <div className="text-[9px] uppercase text-[#F58529]">After</div>
+                  <div className="text-xs font-medium text-[#F8FAFC] truncate">
+                    &ldquo;3 hidden hooks that tripled reach...&rdquo;
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Bottom Physical Skeuomorphic Glass Keycaps */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-          <div className="glass-keycap px-4 py-2 inline-flex items-center gap-2 text-xs font-semibold cursor-default">
-            <Zap className="w-3.5 h-3.5 text-[#FFD166]" />
-            Live Sync
-          </div>
-          <div className="glass-keycap px-4 py-2 inline-flex items-center gap-2 text-xs font-semibold cursor-default">
-            <Target className="w-3.5 h-3.5 text-[#FF5E3A]" />
-            Reach Dial
-          </div>
-          <div className="glass-keycap px-4 py-2 inline-flex items-center gap-2 text-xs font-semibold cursor-default">
-            <Sparkles className="w-3.5 h-3.5 text-[#00F5D4]" />
-            AI Studio
-          </div>
-        </div>
-      </section>
+        </LiquidGlassCard>
+      </div>
     </div>
   )
 }
