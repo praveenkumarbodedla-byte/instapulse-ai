@@ -179,21 +179,21 @@ export default function App() {
 
   if (isOAuthSyncing) {
     return (
-      <div className="aurora-canvas text-white flex items-center justify-center px-5">
-        <div className="aurora-orb aurora-orb-orange" />
-        <div className="aurora-orb aurora-orb-pink" />
-        <div className="aurora-orb aurora-orb-purple" />
-        <div className="relative z-10 glass-card p-9 max-w-sm w-full text-center flex flex-col items-center">
+      <div className="studio-space text-[#F8FAFC] flex items-center justify-center px-5">
+        <div className="prism-orb prism-orb-violet" />
+        <div className="prism-orb prism-orb-magenta" />
+        <div className="prism-orb prism-orb-amber" />
+        <div className="relative z-10 liquid-glass p-9 max-w-sm w-full text-center flex flex-col items-center">
           <InstaPulseLogo size="md" stacked className="mb-6" />
           <div className="w-12 h-12 rounded-full ig-story-ring flex items-center justify-center mb-4">
-            <div className="w-full h-full rounded-full bg-[#07060E] flex items-center justify-center">
-              <Loader2 className="w-5 h-5 text-white animate-spin" />
+            <div className="w-full h-full rounded-full bg-[#080811] flex items-center justify-center">
+              <Loader2 className="w-5 h-5 text-[#F8FAFC] animate-spin" />
             </div>
           </div>
-          <h2 className="font-display text-lg font-bold text-white mb-1">
+          <h2 className="font-display text-lg font-bold text-[#F8FAFC] mb-1">
             Syncing Studio
           </h2>
-          <p className="text-xs text-zinc-400">{syncMessage}</p>
+          <p className="text-xs text-[#94A3B8]">{syncMessage}</p>
         </div>
       </div>
     )
@@ -215,11 +215,10 @@ export default function App() {
   }
 
   return (
-    <div className="aurora-canvas text-white flex flex-col">
-      <div className="aurora-orb aurora-orb-orange" />
-      <div className="aurora-orb aurora-orb-pink" />
-      <div className="aurora-orb aurora-orb-purple" />
-      <div className="aurora-orb aurora-orb-indigo" />
+    <div className="studio-space text-[#F8FAFC] flex flex-col">
+      <div className="prism-orb prism-orb-violet" />
+      <div className="prism-orb prism-orb-magenta" />
+      <div className="prism-orb prism-orb-amber" />
 
       <div className="relative z-10 flex-1 flex flex-col">
         <TopKpiBar
