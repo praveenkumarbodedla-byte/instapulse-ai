@@ -83,23 +83,23 @@ export default function CoPilotView({ profile, keywords }) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch animate-rise">
-      {/* Left Console: Neumorphic Controls + Skeuomorphic Hardware Cues + Claymorphic CTA */}
+      {/* Left: Neumorphic & Skeuomorphic Control Deck */}
       <LiquidGlassCard className="lg:col-span-5 p-6">
         <div className="h-full flex flex-col justify-between space-y-5">
           <div className="space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="metal-bezel w-9 h-9 rounded-xl flex items-center justify-center">
-                  <Sparkles className="w-4 h-4 text-[#EC4899]" />
+                <div className="titanium-bezel w-9 h-9 rounded-xl flex items-center justify-center">
+                  <Sparkles className="w-4 h-4 text-[#FFD166]" />
                 </div>
-                <h2 className="font-display text-xl font-bold text-[#F8FAFC]">Caption Studio</h2>
+                <h2 className="font-display text-xl font-bold text-[#F8FAFC]">Control Deck</h2>
               </div>
-              <span className="keycap !rounded-full px-3 py-1 font-tabular text-[11px] font-semibold">
+              <span className="glass-keycap !rounded-full px-3 py-1 font-tabular text-[11px] font-semibold">
                 {draftCaption.length} ch
               </span>
             </div>
 
-            {/* Layer 4: Neumorphic Format Selector Track */}
+            {/* Physical-Style Format Switches */}
             <div className="neu-track rounded-full p-1.5 grid grid-cols-3 gap-1">
               {FORMATS.map(({ id, label, icon: Icon }) => {
                 const active = mediaType === id
@@ -109,23 +109,21 @@ export default function CoPilotView({ profile, keywords }) {
                     type="button"
                     onClick={() => setMediaType(id)}
                     className={`py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      active
-                        ? 'neu-toggle-active'
-                        : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                      active ? 'neu-active' : 'text-[#F8FAFC]/55 hover:text-[#F8FAFC]'
                     }`}
                   >
-                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#EC4899]' : ''}`} />
+                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#00F5D4]' : ''}`} />
                     {label}
                   </button>
                 )
               })}
             </div>
 
-            {/* Recessed Posting Time Controls */}
+            {/* Time Selector */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="neu-well p-3.5">
-                <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] mb-1.5">
-                  <Calendar className="w-3 h-3 text-[#7C3AED]" />
+              <div className="neu-console p-3.5">
+                <label className="flex items-center gap-1.5 font-tabular text-[10px] font-bold uppercase tracking-wider text-[#F8FAFC]/55 mb-1.5">
+                  <Calendar className="w-3 h-3 text-[#00F5D4]" />
                   Day
                 </label>
                 <select
@@ -134,20 +132,20 @@ export default function CoPilotView({ profile, keywords }) {
                   className="w-full bg-transparent text-sm font-semibold text-[#F8FAFC] focus:outline-none cursor-pointer"
                 >
                   {DAYS.map((d) => (
-                    <option key={d} value={d} className="bg-[#0D0D1A] text-[#F8FAFC]">
+                    <option key={d} value={d} className="bg-[#0A0B12] text-[#F8FAFC]">
                       {d}
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="neu-well p-3.5">
-                <label className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] mb-2">
+              <div className="neu-console p-3.5">
+                <label className="flex items-center justify-between font-tabular text-[10px] font-bold uppercase tracking-wider text-[#F8FAFC]/55 mb-2">
                   <span className="flex items-center gap-1">
-                    <Clock className="w-3 h-3 text-[#F59E0B]" />
+                    <Clock className="w-3 h-3 text-[#FF5E3A]" />
                     Hour
                   </span>
-                  <span className="font-tabular text-xs font-bold text-[#F8FAFC]">
+                  <span className="font-tabular text-xs font-bold text-[#FFD166]">
                     {String(postHour).padStart(2, '0')}:00
                   </span>
                 </label>
@@ -157,27 +155,26 @@ export default function CoPilotView({ profile, keywords }) {
                   max={23}
                   value={postHour}
                   onChange={(e) => setPostHour(Number(e.target.value))}
-                  className="w-full accent-[#EC4899] cursor-pointer"
+                  className="w-full accent-[#00F5D4] cursor-pointer"
                 />
               </div>
             </div>
 
-            {/* Layer 4: Recessed Neumorphic Draft Input Well */}
+            {/* Deep Recessed Draft Well */}
             <textarea
               value={draftCaption}
               onChange={(e) => setDraftCaption(e.target.value)}
               rows={7}
-              placeholder="Drop your rough draft here..."
-              className="w-full neu-well p-4 text-sm leading-relaxed resize-none"
+              placeholder="Enter rough post draft..."
+              className="w-full neu-console p-4 text-sm leading-relaxed resize-none"
             />
 
-            {/* Layer 5: Topic Keycap Chips */}
             {keywords?.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {keywords.slice(0, 5).map((kw) => (
                   <span
                     key={kw}
-                    className="keycap !rounded-full px-2.5 py-1 text-[10px] font-semibold"
+                    className="glass-keycap !rounded-full px-2.5 py-1 text-[10px] font-semibold"
                   >
                     #{kw}
                   </span>
@@ -186,17 +183,17 @@ export default function CoPilotView({ profile, keywords }) {
             )}
 
             {error && (
-              <div className="rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-100">
+              <div className="rounded-2xl border border-[#FF5E3A]/45 bg-[#FF5E3A]/15 px-4 py-2.5 text-xs text-[#F8FAFC]">
                 {error}
               </div>
             )}
           </div>
 
-          {/* Layer 3: Tactile Claymorphic CTA */}
+          {/* Chunky Claymorphic Trigger */}
           <button
             onClick={handleOptimize}
             disabled={isRunning}
-            className="clay-cta w-full py-4 px-5 text-[#F8FAFC] font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
+            className="clay-jewel-cta w-full py-4 px-5 font-display font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
           >
             {isRunning ? (
               <>
@@ -213,80 +210,80 @@ export default function CoPilotView({ profile, keywords }) {
         </div>
       </LiquidGlassCard>
 
-      {/* Right Scoreboard: Liquid Glass + Hardware Virality Dial + Claymorphic Lift Badge */}
+      {/* Right: Liquid Glass Holographic Scoreboard */}
       <LiquidGlassCard className="lg:col-span-7 p-6">
         {!result ? (
           <div className="h-full min-h-[460px] flex flex-col items-center justify-center text-center gap-6">
-            <ViralityDial score={0} size={156} label="READY" />
+            <ViralityDial score={0} size={160} label="STANDBY" />
             <div>
-              <h3 className="font-display text-2xl font-bold text-[#F8FAFC] mb-2">
-                Before → After Arena
+              <h3 className="font-display text-2xl font-bold text-[#F8FAFC] mb-3">
+                Dual-Console Arena
               </h3>
               <div className="flex items-center justify-center gap-2.5">
-                <span className="keycap !rounded-full px-3 py-1 text-xs font-semibold">Hook</span>
-                <span className="keycap !rounded-full px-3 py-1 text-xs font-semibold">SEO Tags</span>
-                <span className="keycap !rounded-full px-3 py-1 text-xs font-semibold">CTA</span>
+                <span className="glass-keycap !rounded-full px-3.5 py-1 text-xs font-semibold">
+                  Hook
+                </span>
+                <span className="glass-keycap !rounded-full px-3.5 py-1 text-xs font-semibold">
+                  SEO Tags
+                </span>
+                <span className="glass-keycap !rounded-full px-3.5 py-1 text-xs font-semibold">
+                  CTA
+                </span>
               </div>
             </div>
           </div>
         ) : (
           <div className="h-full flex flex-col justify-between space-y-5">
-            {/* Top Scoreboard with Hardware Dial & Clay Lift Pill */}
+            {/* Scoreboard Header with Skeuomorphic Dial & Claymorphic Lift Pill */}
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
               <div className="flex items-center gap-5">
-                <ViralityDial score={result.after.content_score} size={126} label="SCORE" />
+                <ViralityDial score={result.after.content_score} size={132} label="SCORE" />
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
-                    <span className="led-emerald" />
-                    <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
-                      Verified Output
+                    <span className="led-live" />
+                    <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#00F5D4]">
+                      Verified Telemetry
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-tabular text-2xl font-bold text-[#94A3B8]">
+                    <span className="font-tabular text-2xl font-bold text-[#F8FAFC]/45">
                       {result.before.reach.toLocaleString()}
                     </span>
-                    <ArrowRight className="w-4 h-4 text-[#EC4899]" />
+                    <ArrowRight className="w-4 h-4 text-[#FF5E3A]" />
                     <span className="font-tabular text-3xl font-bold text-[#F8FAFC]">
                       {result.after.reach.toLocaleString()}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#94A3B8]">
-                    Likes + Saves:{' '}
-                    <span className="font-tabular text-[#F8FAFC] font-semibold">
-                      {result.after.likes_plus_saves.toLocaleString()}
-                    </span>{' '}
-                    · Eng:{' '}
-                    <span className="font-tabular text-[#F8FAFC] font-semibold">
+                  <div className="font-tabular text-[11px] text-[#F8FAFC]/65">
+                    Likes+Saves: <span className="text-[#FFD166] font-bold">{result.after.likes_plus_saves.toLocaleString()}</span> · Eng:{' '}
+                    <span className="text-[#00F5D4] font-bold">
                       {(result.after.engagement_rate * 100).toFixed(2)}%
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Layer 3: Claymorphic Lift Pill */}
-              <span className="clay-lift-badge px-4 py-2 text-xs font-bold font-tabular inline-flex items-center gap-1.5">
+              <span className="clay-lift px-4 py-2 text-xs font-bold font-tabular inline-flex items-center gap-1.5">
                 <TrendingUp className="w-3.5 h-3.5" />
                 {hasReachLift
-                  ? `${formatSignedPct(result.lift.reach_pct)} Lift`
+                  ? `${formatSignedPct(result.lift.reach_pct)} Reach Lift`
                   : `${formatSignedPct(result.lift.content_score_pct)} Score Lift`}
               </span>
             </div>
 
-            {/* Rewritten Caption Well + Skeuomorphic 1-Click Copy Switch */}
-            <div className="neu-well p-5 flex-1 flex flex-col justify-between">
+            {/* Rewritten Caption Well + Tactile Copy Keycap */}
+            <div className="neu-console p-5 flex-1 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#EC4899] flex items-center gap-1.5">
+                  <span className="font-tabular text-[11px] font-bold uppercase tracking-[0.14em] text-[#FFD166] flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5" />
-                    Rewritten Caption
+                    Optimized Caption
                   </span>
 
-                  {/* Layer 5: Physical Hardware Switch Button */}
                   <button
                     onClick={handleCopy}
                     className={`rounded-full px-4 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                      copied ? 'clay-lift-badge' : 'hardware-btn'
+                      copied ? 'clay-lift' : 'glass-keycap'
                     }`}
                   >
                     {copied ? (
@@ -297,7 +294,7 @@ export default function CoPilotView({ profile, keywords }) {
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        Copy Caption
+                        Copy
                       </>
                     )}
                   </button>
@@ -312,10 +309,10 @@ export default function CoPilotView({ profile, keywords }) {
                 {result.signal_diff.map((s) => (
                   <span
                     key={s.signal}
-                    className="keycap !rounded-full px-2.5 py-1 inline-flex items-center gap-1 text-[10px] font-semibold"
+                    className="glass-keycap !rounded-full px-2.5 py-1 inline-flex items-center gap-1 text-[10px] font-semibold"
                   >
-                    {s.improved && <CheckCircle2 className="w-3 h-3 text-[#10B981]" />}
-                    {s.signal}: <span className="font-tabular text-[#F8FAFC]">{s.after}</span>
+                    {s.improved && <CheckCircle2 className="w-3 h-3 text-[#00F5D4]" />}
+                    {s.signal}: <span className="font-tabular text-[#FFD166]">{s.after}</span>
                   </span>
                 ))}
               </div>

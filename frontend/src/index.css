@@ -1,17 +1,15 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Syne", "Plus Jakarta Sans", sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-obsidian: #080811;
-  --color-champagne: #F8FAFC;
-  --color-slate-lav: #94A3B8;
-  --color-prism-violet: #7C3AED;
-  --color-prism-magenta: #EC4899;
-  --color-prism-amber: #F59E0B;
-  --color-prism-emerald: #10B981;
+  --color-obsidian-silk: #05050A;
+  --color-cyan-bio: #00F5D4;
+  --color-solar-coral: #FF5E3A;
+  --color-champagne: #FFD166;
+  --color-pearl: #F8FAFC;
 }
 
 :root {
@@ -21,7 +19,7 @@
 html,
 body {
   font-family: var(--font-sans);
-  background-color: #080811;
+  background-color: #05050A;
   color: #F8FAFC;
   min-height: 100vh;
   overflow-x: hidden;
@@ -29,7 +27,7 @@ body {
 
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.03em;
+  letter-spacing: -0.025em;
 }
 
 .font-tabular {
@@ -38,112 +36,103 @@ body {
 }
 
 /* ============================================
-   Obsidian Indigo Canvas & Ambient Aurora Orbs
+   Volcanic Obsidian Silk Canvas, Crosshair Grid & Caustics
    ============================================ */
-.studio-space {
+.cockpit-canvas {
   position: relative;
-  background-color: #080811;
+  background-color: #05050A;
   min-height: 100vh;
   overflow-x: hidden;
 }
 
-.studio-space::before {
+/* Architectural crosshair grid lines */
+.cockpit-canvas::before {
   content: "";
   position: fixed;
   inset: 0;
-  background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: radial-gradient(ellipse 80% 75% at 50% 45%, #000 30%, transparent 100%);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 90% 80% at 50% 42%, #000 35%, transparent 100%);
   pointer-events: none;
   z-index: 0;
 }
 
-.prism-orb {
+/* Subtle animated caustic light waves */
+.caustic-layer {
   position: fixed;
-  border-radius: 9999px;
-  filter: blur(120px);
+  inset: -20%;
   pointer-events: none;
   z-index: 0;
+  opacity: 0.42;
+  filter: blur(85px);
+  background:
+    radial-gradient(ellipse 38% 26% at 22% 18%, rgba(0, 245, 212, 0.28), transparent 65%),
+    radial-gradient(ellipse 40% 28% at 78% 20%, rgba(255, 94, 58, 0.26), transparent 65%),
+    radial-gradient(ellipse 36% 24% at 52% 82%, rgba(255, 209, 102, 0.19), transparent 65%);
+  animation: causticWave 18s ease-in-out infinite alternate;
   will-change: transform;
 }
 
-.prism-orb-violet {
-  width: 520px;
-  height: 520px;
-  background: #7C3AED;
-  opacity: 0.24;
-  top: -150px;
-  left: -120px;
-  animation: orbFloatA 22s ease-in-out infinite alternate;
+.caustic-layer-b {
+  position: fixed;
+  inset: -20%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.28;
+  filter: blur(95px);
+  background:
+    radial-gradient(ellipse 32% 22% at 68% 68%, rgba(0, 245, 212, 0.22), transparent 68%),
+    radial-gradient(ellipse 34% 20% at 26% 74%, rgba(255, 94, 58, 0.22), transparent 68%);
+  animation: causticWaveB 24s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
-.prism-orb-magenta {
-  width: 480px;
-  height: 480px;
-  background: #EC4899;
-  opacity: 0.2;
-  top: 22%;
-  right: -120px;
-  animation: orbFloatB 25s ease-in-out infinite alternate;
+@keyframes causticWave {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(2.5%, -2%, 0) rotate(2deg) scale(1.05); }
+  100% { transform: translate3d(-2%, 3%, 0) rotate(-1.5deg) scale(1.02); }
 }
 
-.prism-orb-amber {
-  width: 420px;
-  height: 420px;
-  background: #F59E0B;
-  opacity: 0.14;
-  bottom: -140px;
-  left: 30%;
-  animation: orbFloatC 28s ease-in-out infinite alternate;
+@keyframes causticWaveB {
+  0% { transform: translate3d(0, 0, 0) scale(1.04); }
+  100% { transform: translate3d(-3%, -2.5%, 0) scale(0.96); }
 }
 
-@keyframes orbFloatA {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(48px, 34px, 0) scale(1.08); }
-}
-@keyframes orbFloatB {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(-44px, 38px, 0) scale(1.06); }
-}
-@keyframes orbFloatC {
-  from { transform: translate3d(0, 0, 0) scale(1.02); }
-  to { transform: translate3d(38px, -30px, 0) scale(0.96); }
+/* Prismatic gradients */
+.solar-gradient-bg {
+  background: linear-gradient(125deg, #FF5E3A 0%, #FFD166 50%, #00F5D4 100%);
 }
 
-.prism-gradient-bg {
-  background: linear-gradient(125deg, #F59E0B 0%, #EC4899 48%, #7C3AED 100%);
-}
-
-.prism-gradient-text {
-  background: linear-gradient(100deg, #F59E0B 0%, #EC4899 48%, #A78BFA 100%);
+.solar-gradient-text {
+  background: linear-gradient(95deg, #F8FAFC 0%, #FFD166 28%, #FF5E3A 58%, #00F5D4 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.ig-story-ring {
-  background: linear-gradient(45deg, #F59E0B 0%, #EC4899 50%, #7C3AED 100%);
+.solar-ring {
+  background: linear-gradient(45deg, #FF5E3A 0%, #FFD166 48%, #00F5D4 100%);
   padding: 2px;
   border-radius: 9999px;
 }
 
 /* ============================================
    LAYER 1: Liquid Glass / Refractive UI
-   Job: Hero console, primary containers, top dock
    ============================================ */
 .liquid-glass {
   position: relative;
-  background: rgba(18, 18, 32, 0.58);
+  background: rgba(14, 15, 24, 0.56);
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   border-radius: 24px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 24px 60px -20px rgba(0, 0, 0, 0.72);
+    0 24px 60px -22px rgba(0, 0, 0, 0.8);
   overflow: hidden;
 }
 
-/* Prismatic specular rim border */
 .liquid-glass::before {
   content: "";
   position: absolute;
@@ -152,10 +141,10 @@ body {
   border-radius: inherit;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.28) 0%,
-    rgba(236, 72, 153, 0.2) 32%,
-    rgba(124, 58, 237, 0.24) 68%,
-    rgba(255, 255, 255, 0.06) 100%
+    rgba(248, 250, 252, 0.28) 0%,
+    rgba(0, 245, 212, 0.22) 34%,
+    rgba(255, 209, 102, 0.18) 66%,
+    rgba(255, 94, 58, 0.24) 100%
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -164,15 +153,14 @@ body {
   z-index: 2;
 }
 
-/* Reactive mouse-tracking specular light sheen */
 .liquid-glass::after {
   content: "";
   position: absolute;
   inset: 0;
   background: radial-gradient(
     360px circle at var(--mouse-x, 50%) var(--mouse-y, 0%),
-    rgba(255, 255, 255, 0.11),
-    rgba(236, 72, 153, 0.05) 38%,
+    rgba(255, 255, 255, 0.12),
+    rgba(0, 245, 212, 0.05) 38%,
     transparent 70%
   );
   opacity: var(--sheen-opacity, 0);
@@ -191,228 +179,226 @@ body {
 }
 
 /* ============================================
-   LAYER 2: Glassmorphism
-   Job: Secondary overlays, heatmaps, chart cards
+   LAYER 2: Frosted Glassmorphism
    ============================================ */
-.glass-layer {
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-top-color: rgba(255, 255, 255, 0.18);
+.glass-wing {
+  background: rgba(255, 255, 255, 0.038);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-top-color: rgba(255, 255, 255, 0.2);
   border-radius: 22px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 16px 40px -16px rgba(0, 0, 0, 0.6);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 18px 42px -18px rgba(0, 0, 0, 0.72);
   transition: border-color 0.25s ease, transform 0.25s ease;
 }
 
-.glass-layer:hover {
-  border-color: rgba(255, 255, 255, 0.16);
+.glass-wing:hover {
+  border-color: rgba(0, 245, 212, 0.24);
 }
 
 /* ============================================
-   LAYER 3: Claymorphism
-   Job: Focal CTAs & Virality/Lift Score Badges ONLY
+   LAYER 3: Claymorphism (Sculptural Jewel CTA & Floating Lift Pill)
    ============================================ */
-.clay-cta {
+.clay-jewel-cta {
   position: relative;
   overflow: hidden;
-  border-radius: 24px;
-  background: linear-gradient(125deg, #F59E0B 0%, #EC4899 48%, #7C3AED 100%);
+  border-radius: 9999px;
+  background: linear-gradient(120deg, #FF5E3A 0%, #FF8A4C 28%, #FFD166 64%, #00F5D4 100%);
+  color: #05050A;
   box-shadow:
-    inset 0 3px 6px rgba(255, 255, 255, 0.42),
-    inset 0 -5px 10px rgba(0, 0, 0, 0.45),
-    0 20px 38px -10px rgba(236, 72, 153, 0.52);
-  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, filter 0.2s ease;
+    inset 0 3px 6px rgba(255, 255, 255, 0.68),
+    inset 0 -6px 12px rgba(5, 5, 10, 0.34),
+    0 20px 44px -10px rgba(255, 94, 58, 0.55),
+    0 12px 34px -10px rgba(0, 245, 212, 0.38);
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.28s ease, filter 0.2s ease;
 }
 
-.clay-cta:hover:not(:disabled) {
-  transform: scale(1.03) translateY(-1px);
-  filter: brightness(1.06);
+.clay-jewel-cta:hover:not(:disabled) {
+  transform: scale(1.04) translateY(-2px);
+  filter: brightness(1.05);
   box-shadow:
-    inset 0 3px 7px rgba(255, 255, 255, 0.5),
-    inset 0 -5px 10px rgba(0, 0, 0, 0.42),
-    0 24px 46px -10px rgba(236, 72, 153, 0.66);
+    inset 0 3px 8px rgba(255, 255, 255, 0.78),
+    inset 0 -6px 12px rgba(5, 5, 10, 0.32),
+    0 26px 56px -10px rgba(255, 94, 58, 0.68),
+    0 16px 42px -10px rgba(0, 245, 212, 0.5);
 }
 
-.clay-cta:active:not(:disabled) {
-  transform: scale(0.985) translateY(1px);
+.clay-jewel-cta:active:not(:disabled) {
+  transform: scale(0.98) translateY(1px);
 }
 
-.clay-cta::after {
+.clay-jewel-cta::after {
   content: "";
   position: absolute;
   top: 0;
-  left: -120%;
-  width: 55%;
+  left: -130%;
+  width: 50%;
   height: 100%;
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.34) 50%, transparent 100%);
-  transform: skewX(-20deg);
-  animation: shimmer 4.6s ease-in-out infinite;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
+  transform: skewX(-22deg);
+  animation: prismSweep 4.2s ease-in-out infinite;
   pointer-events: none;
 }
 
-@keyframes shimmer {
-  0%, 58% { left: -120%; }
+@keyframes prismSweep {
+  0%, 55% { left: -130%; }
   100% { left: 165%; }
 }
 
-.clay-lift-badge {
+.clay-lift {
   border-radius: 9999px;
-  background: linear-gradient(145deg, rgba(16, 185, 129, 0.36), rgba(16, 185, 129, 0.16));
-  border: 1px solid rgba(16, 185, 129, 0.48);
-  color: #6EE7B7;
+  background: linear-gradient(135deg, rgba(0, 245, 212, 0.95), rgba(0, 200, 170, 0.85));
+  color: #05050A;
   box-shadow:
-    inset 0 3px 5px rgba(255, 255, 255, 0.36),
-    inset 0 -4px 8px rgba(0, 0, 0, 0.4),
-    0 12px 26px -8px rgba(16, 185, 129, 0.45);
+    inset 0 2.5px 5px rgba(255, 255, 255, 0.65),
+    inset 0 -4px 8px rgba(0, 60, 50, 0.35),
+    0 14px 30px -8px rgba(0, 245, 212, 0.55);
 }
 
-.clay-brand-pill {
+.clay-impact {
   border-radius: 9999px;
-  background: linear-gradient(135deg, #F59E0B 0%, #EC4899 52%, #7C3AED 100%);
+  background: linear-gradient(135deg, #FF5E3A 0%, #FFD166 100%);
+  color: #05050A;
   box-shadow:
-    inset 0 2.5px 5px rgba(255, 255, 255, 0.42),
-    inset 0 -4px 8px rgba(0, 0, 0, 0.4),
-    0 12px 24px -8px rgba(236, 72, 153, 0.5);
+    inset 0 2px 4px rgba(255, 255, 255, 0.55),
+    inset 0 -3px 6px rgba(120, 30, 10, 0.32),
+    0 10px 22px -6px rgba(255, 94, 58, 0.48);
 }
 
 /* ============================================
-   LAYER 4: Neumorphism / Soft UI
-   Job: Recessed input wells & segmented controls
+   LAYER 4: Dark-Titanium Neumorphism
    ============================================ */
-.neu-well {
-  background: #0D0D1A;
+.neu-console {
+  background: #0A0B12;
   border: 1px solid rgba(255, 255, 255, 0.045);
   border-radius: 18px;
   box-shadow:
-    inset 4px 4px 10px rgba(3, 3, 8, 0.85),
-    inset -3px -3px 8px rgba(255, 255, 255, 0.05);
+    inset 5px 5px 12px rgba(2, 2, 5, 0.92),
+    inset -3px -3px 8px rgba(255, 255, 255, 0.045);
   color: #F8FAFC;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.neu-well:focus-within,
-.neu-well:focus {
+.neu-console:focus,
+.neu-console:focus-within {
   outline: none;
-  border-color: rgba(236, 72, 153, 0.5);
+  border-color: rgba(0, 245, 212, 0.45);
   box-shadow:
-    inset 4px 4px 10px rgba(3, 3, 8, 0.88),
-    inset -3px -3px 8px rgba(255, 255, 255, 0.06),
-    0 0 0 2px rgba(236, 72, 153, 0.16);
+    inset 5px 5px 12px rgba(2, 2, 5, 0.92),
+    inset -3px -3px 8px rgba(255, 255, 255, 0.05),
+    0 0 0 2px rgba(0, 245, 212, 0.14);
 }
 
-.neu-well::placeholder {
-  color: rgba(148, 163, 184, 0.55);
+.neu-console::placeholder {
+  color: rgba(248, 250, 252, 0.32);
 }
 
 .neu-track {
-  background: #0B0B17;
+  background: #08090F;
   border: 1px solid rgba(255, 255, 255, 0.05);
   box-shadow:
-    inset 3px 3px 8px rgba(2, 2, 6, 0.88),
+    inset 3px 3px 8px rgba(1, 1, 4, 0.9),
     inset -2px -2px 6px rgba(255, 255, 255, 0.05);
 }
 
-.neu-toggle-active {
-  background: linear-gradient(145deg, #1E1D34, #141326);
+.neu-active {
+  background: linear-gradient(160deg, #1E2030, #12131E);
   color: #F8FAFC;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.18),
-    0 6px 14px rgba(0, 0, 0, 0.55);
+    inset 0 1px 1px rgba(255, 255, 255, 0.2),
+    0 6px 14px rgba(0, 0, 0, 0.65);
 }
 
-.neu-icon-well {
-  background: #0E0E1D;
+.neu-pod {
+  background: #0B0C14;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 16px;
   box-shadow:
-    inset 3px 3px 7px rgba(3, 3, 8, 0.85),
-    inset -2px -2px 6px rgba(255, 255, 255, 0.06);
+    inset 3px 3px 8px rgba(2, 2, 5, 0.9),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.055);
 }
 
 /* ============================================
-   LAYER 5: Skeuomorphism
-   Job: Precision hardware cues, dials, LEDs, keycaps
+   LAYER 5: Skeuomorphic Titanium Hardware & Keycaps
    ============================================ */
-.metal-bezel {
-  background: linear-gradient(145deg, #27273C 0%, #141422 50%, #202033 100%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+.titanium-bezel {
+  background: linear-gradient(145deg, #2D3040 0%, #14161F 45%, #232636 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.28),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.65),
-    0 12px 28px rgba(0, 0, 0, 0.65);
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.3),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.75),
+    0 18px 36px rgba(0, 0, 0, 0.75);
 }
 
-.led-emerald {
+.led-live {
   width: 8px;
   height: 8px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 35% 30%, #A7F3D0 0%, #10B981 55%, #047857 100%);
+  background: radial-gradient(circle at 35% 30%, #D1FAE5 0%, #00F5D4 55%, #047857 100%);
   box-shadow:
-    0 0 8px rgba(16, 185, 129, 0.9),
-    0 0 16px rgba(16, 185, 129, 0.45);
+    0 0 8px rgba(0, 245, 212, 0.95),
+    0 0 18px rgba(0, 245, 212, 0.5);
 }
 
-.keycap {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-bottom: 3px solid rgba(0, 0, 0, 0.65);
-  border-radius: 12px;
+.glass-keycap {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 4px solid rgba(0, 0, 0, 0.75);
+  border-radius: 14px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 6px 14px -4px rgba(0, 0, 0, 0.6);
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 8px 18px -6px rgba(0, 0, 0, 0.7);
   color: #F8FAFC;
+  transition: transform 0.14s ease, border-bottom-width 0.14s ease, box-shadow 0.14s ease;
 }
 
-.hardware-btn {
-  background: linear-gradient(180deg, #25253A 0%, #151524 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-bottom: 2px solid rgba(0, 0, 0, 0.72);
+.glass-keycap:hover {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 6px 12px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 4px 10px -4px rgba(0, 0, 0, 0.7);
+}
+
+.glass-keycap:active {
+  transform: translateY(3px);
+  border-bottom-width: 1px;
+}
+
+.metal-switch {
+  background: linear-gradient(180deg, #272A38 0%, #14161F 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 3px solid rgba(0, 0, 0, 0.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 6px 14px rgba(0, 0, 0, 0.65);
   color: #F8FAFC;
-  transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+  transition: transform 0.12s ease, border-bottom-width 0.12s ease, border-color 0.2s ease;
 }
 
-.hardware-btn:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.26);
-  background: linear-gradient(180deg, #2D2D46 0%, #1A1A2D 100%);
+.metal-switch:hover:not(:disabled) {
+  border-color: rgba(0, 245, 212, 0.45);
 }
 
-.hardware-btn:active:not(:disabled) {
-  transform: translateY(1px);
+.metal-switch:active:not(:disabled) {
+  transform: translateY(2px);
   border-bottom-width: 1px;
 }
 
 /* ============================================
-   3D Console Perspective & Subtle Motion
+   Animations & Scrollbars
    ============================================ */
-.console-stage {
-  perspective: 1200px;
-}
-
-.console-tilt {
-  transform: rotateY(-10deg) rotateX(5deg);
-  transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.console-tilt:hover {
-  transform: rotateY(-2deg) rotateX(1deg);
-}
-
-@keyframes riseFade {
-  from { opacity: 0; transform: translateY(12px); }
+@keyframes cockpitRise {
+  from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-.animate-rise { animation: riseFade 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.animate-rise-delay { animation: riseFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both; }
+.animate-rise { animation: cockpitRise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-rise-delay { animation: cockpitRise 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both; }
 
-/* Dark Obsidian Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -421,9 +407,9 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(236, 72, 153, 0.5);
+  background: rgba(0, 245, 212, 0.5);
 }

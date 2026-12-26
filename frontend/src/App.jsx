@@ -179,21 +179,20 @@ export default function App() {
 
   if (isOAuthSyncing) {
     return (
-      <div className="studio-space text-[#F8FAFC] flex items-center justify-center px-5">
-        <div className="prism-orb prism-orb-violet" />
-        <div className="prism-orb prism-orb-magenta" />
-        <div className="prism-orb prism-orb-amber" />
+      <div className="cockpit-canvas text-[#F8FAFC] flex items-center justify-center px-5">
+        <div className="caustic-layer" />
+        <div className="caustic-layer-b" />
         <div className="relative z-10 liquid-glass p-9 max-w-sm w-full text-center flex flex-col items-center">
-          <InstaPulseLogo size="md" stacked className="mb-6" />
-          <div className="w-12 h-12 rounded-full ig-story-ring flex items-center justify-center mb-4">
-            <div className="w-full h-full rounded-full bg-[#080811] flex items-center justify-center">
-              <Loader2 className="w-5 h-5 text-[#F8FAFC] animate-spin" />
+          <InstaPulseLogo size="md" slash className="mb-6" />
+          <div className="w-12 h-12 rounded-full solar-ring flex items-center justify-center mb-4">
+            <div className="w-full h-full rounded-full bg-[#05050A] flex items-center justify-center">
+              <Loader2 className="w-5 h-5 text-[#00F5D4] animate-spin" />
             </div>
           </div>
           <h2 className="font-display text-lg font-bold text-[#F8FAFC] mb-1">
-            Syncing Studio
+            Syncing Cockpit
           </h2>
-          <p className="text-xs text-[#94A3B8]">{syncMessage}</p>
+          <p className="text-xs text-[#F8FAFC]/60">{syncMessage}</p>
         </div>
       </div>
     )
@@ -215,10 +214,9 @@ export default function App() {
   }
 
   return (
-    <div className="studio-space text-[#F8FAFC] flex flex-col">
-      <div className="prism-orb prism-orb-violet" />
-      <div className="prism-orb prism-orb-magenta" />
-      <div className="prism-orb prism-orb-amber" />
+    <div className="cockpit-canvas text-[#F8FAFC] flex flex-col">
+      <div className="caustic-layer" />
+      <div className="caustic-layer-b" />
 
       <div className="relative z-10 flex-1 flex flex-col">
         <TopKpiBar

@@ -15,24 +15,18 @@ import InstaPulseLogo from './InstaPulseLogo'
 import LiquidGlassCard from './LiquidGlassCard'
 import ViralityDial from './ViralityDial'
 
-const KEYCAP_CHIPS = [
-  { icon: Zap, label: 'Instant Sync', color: 'text-[#F59E0B]' },
-  { icon: Target, label: 'Reach Dial', color: 'text-[#EC4899]' },
-  { icon: Sparkles, label: 'Caption Studio', color: 'text-[#A78BFA]' },
+const HEAT_MATRIX = [
+  [0.14, 0.28, 0.44, 0.3, 0.56, 0.36, 0.18],
+  [0.28, 0.54, 0.78, 0.65, 0.92, 0.72, 0.4],
+  [0.24, 0.62, 0.98, 0.84, 0.9, 0.66, 0.32],
+  [0.16, 0.4, 0.58, 0.48, 0.62, 0.42, 0.2],
 ]
 
-const PREVIEW_HEAT = [
-  [0.16, 0.28, 0.42, 0.25, 0.56, 0.36, 0.18],
-  [0.32, 0.54, 0.78, 0.65, 0.9, 0.74, 0.4],
-  [0.24, 0.62, 0.96, 0.8, 0.92, 0.7, 0.35],
-  [0.15, 0.38, 0.55, 0.46, 0.62, 0.4, 0.2],
-]
-
-function cellFill(v) {
-  if (v > 0.82) return 'linear-gradient(135deg, #F59E0B, #EC4899)'
-  if (v > 0.62) return 'rgba(236, 72, 153, 0.82)'
-  if (v > 0.42) return 'rgba(124, 58, 237, 0.66)'
-  if (v > 0.26) return 'rgba(124, 58, 237, 0.34)'
+function previewHeatFill(v) {
+  if (v > 0.86) return 'linear-gradient(135deg, #FF5E3A, #FFD166)'
+  if (v > 0.68) return 'rgba(0, 245, 212, 0.82)'
+  if (v > 0.46) return 'rgba(0, 245, 212, 0.42)'
+  if (v > 0.26) return 'rgba(255, 94, 58, 0.34)'
   return 'rgba(255, 255, 255, 0.06)'
 }
 
@@ -45,6 +39,7 @@ export default function OnboardingModal({
 }) {
   const [oauthLoading, setOauthLoading] = useState(false)
   const [oauthError, setOauthError] = useState('')
+  const [tilt, setTilt] = useState({ rx: 6, ry: 0 })
   const popupRef = useRef(null)
   const pollRef = useRef(null)
 
@@ -60,6 +55,20 @@ export default function OnboardingModal({
       pollRef.current = null
     }
   }, [isWaitingForOAuth])
+
+  const handleStageMouseMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const px = (e.clientX - rect.left) / rect.width - 0.5
+    const py = (e.clientY - rect.top) / rect.height - 0.5
+    setTilt({
+      rx: Math.max(-7, Math.min(10, 4 - py * 12)),
+      ry: Math.max(-10, Math.min(10, px * 14)),
+    })
+  }
+
+  const handleStageMouseLeave = () => {
+    setTilt({ rx: 6, ry: 0 })
+  }
 
   const handleConnect = async () => {
     setOauthError('')
@@ -123,66 +132,67 @@ export default function OnboardingModal({
   const displayError = oauthError || error
 
   return (
-    <div className="studio-space flex items-center justify-center px-6 py-8 lg:py-0 lg:h-screen">
-      {/* Ambient prism aurora light orbs */}
-      <div className="prism-orb prism-orb-violet" />
-      <div className="prism-orb prism-orb-magenta" />
-      <div className="prism-orb prism-orb-amber" />
+    <div
+      className="cockpit-canvas flex flex-col justify-between px-4 sm:px-6 py-5 lg:h-screen lg:overflow-hidden"
+      onMouseMove={handleStageMouseMove}
+      onMouseLeave={handleStageMouseLeave}
+    >
+      {/* Animated caustic light waves */}
+      <div className="caustic-layer" />
+      <div className="caustic-layer-b" />
 
-      <div className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-        {/* Left Column — Action & Hook */}
-        <div className="lg:col-span-6 flex flex-col items-start animate-rise">
-          {/* Layer 3: Claymorphic App Pill */}
-          <div className="clay-brand-pill px-4 py-2 mb-7 inline-flex items-center">
-            <InstaPulseLogo size="sm" />
+      {/* Top Floating Liquid-Glass Header */}
+      <header className="relative z-10 flex justify-center animate-rise">
+        <LiquidGlassCard className="!rounded-full px-5 py-2.5 inline-flex items-center gap-3">
+          <InstaPulseLogo size="sm" slash />
+          <span className="led-live" />
+        </LiquidGlassCard>
+      </header>
+
+      {/* Upper-Center Focal Headline + Centerpiece Jewel CTA */}
+      <section className="relative z-10 text-center max-w-4xl mx-auto my-4 sm:my-6 animate-rise">
+        <h1 className="font-display font-extrabold text-[40px] sm:text-6xl lg:text-[68px] leading-[0.98] tracking-tight mb-4">
+          <span className="block text-[#F8FAFC]">Decode The Algorithm.</span>
+          <span className="block solar-gradient-text">Engineer Virality.</span>
+        </h1>
+
+        <p className="text-sm sm:text-base text-[#F8FAFC]/65 font-medium mb-6">
+          Your live Instagram intelligence &amp; AI caption engine.
+        </p>
+
+        {/* Optional Status / Error */}
+        {isWaitingForOAuth && (
+          <div className="mb-4 mx-auto inline-flex items-center gap-3 glass-wing !rounded-full px-4 py-2 text-xs">
+            <Loader2 className="w-3.5 h-3.5 text-[#00F5D4] animate-spin" />
+            <span className="text-[#F8FAFC] font-medium">Waiting for Instagram...</span>
+            <button
+              type="button"
+              onClick={handleCancelWaiting}
+              className="text-[#FFD166] font-semibold hover:underline cursor-pointer"
+            >
+              Cancel
+            </button>
           </div>
+        )}
 
-          {/* Display Headline */}
-          <h1 className="font-display text-5xl sm:text-6xl xl:text-[64px] font-extrabold leading-[1.03] text-[#F8FAFC] mb-5">
-            Predict. Rewrite.
-            <br />
-            <span className="prism-gradient-text">Go Viral.</span>
-          </h1>
+        {displayError && (
+          <div className="mb-4 mx-auto max-w-md rounded-full border border-[#FF5E3A]/45 bg-[#FF5E3A]/15 backdrop-blur-xl px-4 py-2 text-xs text-[#F8FAFC]">
+            {displayError}
+          </div>
+        )}
 
-          {/* One 8-word line */}
-          <p className="text-base sm:text-lg text-[#94A3B8] font-medium mb-8">
-            AI reach intelligence trained on your real Instagram.
-          </p>
-
-          {/* Waiting Status Pill */}
-          {isWaitingForOAuth && (
-            <div className="mb-4 glass-layer !rounded-2xl px-4 py-3 flex items-center gap-3 w-full max-w-sm">
-              <Loader2 className="w-4 h-4 text-[#F59E0B] animate-spin shrink-0" />
-              <span className="text-xs font-medium text-[#F8FAFC] flex-1">
-                Waiting for Instagram...
-              </span>
-              <button
-                type="button"
-                onClick={handleCancelWaiting}
-                className="text-xs font-semibold text-[#94A3B8] hover:text-[#F8FAFC] cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-
-          {displayError && (
-            <div className="mb-4 rounded-2xl border border-rose-500/40 bg-rose-500/15 backdrop-blur-xl px-4 py-2.5 text-xs text-rose-100 max-w-sm">
-              {displayError}
-            </div>
-          )}
-
-          {/* Layer 3: Centerpiece Claymorphic + Liquid Glass CTA */}
+        {/* Centerpiece Sculptural 3D Claymorphic-Liquid-Glass Jewel CTA */}
+        <div className="flex justify-center">
           <button
             onClick={handleConnect}
             disabled={oauthLoading || isLoading || isWaitingForOAuth}
-            className="clay-cta px-8 py-4 text-[#F8FAFC] font-display font-bold text-base sm:text-lg inline-flex items-center gap-3 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
+            className="clay-jewel-cta px-8 py-4 font-display font-extrabold text-base sm:text-lg inline-flex items-center gap-3 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
           >
-            <span className="w-8 h-8 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center shadow-inner">
+            <span className="w-8 h-8 rounded-full bg-[#05050A]/20 flex items-center justify-center shadow-inner">
               {oauthLoading || isWaitingForOAuth ? (
-                <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Instagram className="w-5 h-5" />
+                <Instagram className="w-4.5 h-4.5" />
               )}
             </span>
             <span>
@@ -194,101 +204,103 @@ export default function OnboardingModal({
             </span>
             {!oauthLoading && !isWaitingForOAuth && <ArrowRight className="w-5 h-5" />}
           </button>
-
-          {/* Layer 5: 3 Minimal Glass Keycap Chips */}
-          <div className="mt-9 flex flex-wrap items-center gap-3">
-            {KEYCAP_CHIPS.map(({ icon: Icon, label, color }) => (
-              <div
-                key={label}
-                className="keycap px-3.5 py-2 inline-flex items-center gap-2 text-xs font-semibold"
-              >
-                <Icon className={`w-3.5 h-3.5 ${color}`} />
-                {label}
-              </div>
-            ))}
-          </div>
         </div>
+      </section>
 
-        {/* Right Column — Interactive 3D Liquid Glass & Skeuomorphic Console Preview */}
-        <div className="lg:col-span-6 console-stage animate-rise-delay">
-          <div className="console-tilt max-w-xl mx-auto">
-            <LiquidGlassCard className="p-6 space-y-5">
-              {/* Console Hardware Header Bar */}
-              <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-2">
-                  <span className="led-emerald" />
-                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#94A3B8]">
-                    Live Sync Console
-                  </span>
-                </div>
-                <span className="clay-lift-badge px-3 py-1 text-[11px] font-bold font-tabular inline-flex items-center gap-1">
-                  <TrendingUp className="w-3 h-3" />
-                  +142% Reach Lift
+      {/* Lower-Center 3D Orbiting Multi-Morphism Cockpit Deck */}
+      <section className="relative z-10 w-full max-w-5xl mx-auto animate-rise-delay pb-1">
+        <div style={{ perspective: '1200px' }}>
+          <div
+            style={{
+              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+              transition: 'transform 0.25s ease-out',
+            }}
+            className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center"
+          >
+            {/* Left Wing — Frosted Glassmorphic Heatmap Card */}
+            <div className="md:col-span-4 glass-wing p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#F8FAFC]/70">
+                  Activity Grid
+                </span>
+                <span className="glass-keycap !rounded-full px-2.5 py-0.5 text-[10px] font-bold text-[#FFD166] inline-flex items-center gap-1">
+                  <Clock className="w-2.5 h-2.5" />
+                  Peak: Tue 8 PM
                 </span>
               </div>
-
-              {/* Top Console Row: Hardware Virality Dial + Mini Glass Heatmap */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-                <div className="sm:col-span-5 flex flex-col items-center gap-2.5">
-                  <ViralityDial score={94} size={136} label="VIRALITY" />
-                  <div className="text-[10px] font-tabular text-[#94A3B8]">
-                    Est. <span className="text-[#F8FAFC] font-bold">48,920</span> reach
-                  </div>
-                </div>
-
-                {/* Layer 2: Mini Glassmorphic Heatmap */}
-                <div className="sm:col-span-7 glass-layer p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-[#F8FAFC]">
-                      Audience Activity
-                    </span>
-                    <span className="keycap !rounded-full px-2.5 py-0.5 text-[10px] font-bold text-[#F59E0B] inline-flex items-center gap-1">
-                      <Clock className="w-2.5 h-2.5" />
-                      Tue 8 PM
-                    </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {PREVIEW_HEAT.map((row, rIdx) => (
-                      <div key={rIdx} className="grid grid-cols-7 gap-1.5">
-                        {row.map((val, cIdx) => (
-                          <div
-                            key={cIdx}
-                            style={{ background: cellFill(val) }}
-                            className="h-5 rounded-[6px] border border-white/[0.06]"
-                          />
-                        ))}
-                      </div>
+              <div className="space-y-1.5">
+                {HEAT_MATRIX.map((row, rIdx) => (
+                  <div key={rIdx} className="grid grid-cols-7 gap-1.5">
+                    {row.map((val, cIdx) => (
+                      <div
+                        key={cIdx}
+                        style={{ background: previewHeatFill(val) }}
+                        className="h-5 rounded-[6px] border border-white/[0.07]"
+                      />
                     ))}
                   </div>
-                </div>
+                ))}
               </div>
+            </div>
 
-              {/* Layer 4: Neumorphic Before -> After Caption Card */}
-              <div className="neu-well p-4 flex items-center gap-3.5">
-                <div className="w-10 h-10 metal-bezel rounded-xl flex items-center justify-center shrink-0">
-                  <Wand2 className="w-4 h-4 text-[#EC4899]" />
-                </div>
-                <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="rounded-xl bg-black/30 border border-white/[0.05] px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                      Before
-                    </div>
-                    <div className="text-xs text-[#94A3B8] truncate">&ldquo;New post up&rdquo;</div>
+            {/* Center Piece — Skeuomorphic Camera-Aperture & Virality Dial */}
+            <LiquidGlassCard className="md:col-span-4 p-5 flex flex-col items-center justify-center relative">
+              <div className="w-full flex items-center justify-between mb-2">
+                <span className="inline-flex items-center gap-1.5 font-tabular text-[10px] uppercase tracking-[0.14em] text-[#00F5D4]">
+                  <span className="led-live" />
+                  Telemetry
+                </span>
+                <span className="font-tabular text-[10px] text-[#F8FAFC]/50">CH-01</span>
+              </div>
+              <ViralityDial score={94} size={142} label="VIRALITY" />
+            </LiquidGlassCard>
+
+            {/* Right Wing — Neumorphic Recessed Caption Console + Floating Claymorphic Lift Pill */}
+            <div className="md:col-span-4 relative pt-3 md:pt-0">
+              <span className="clay-lift absolute -top-1 right-3 z-20 px-3.5 py-1 text-[11px] font-bold font-tabular inline-flex items-center gap-1">
+                <TrendingUp className="w-3 h-3" />
+                +142% Lift
+              </span>
+              <div className="neu-console p-4 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <div className="titanium-bezel w-7 h-7 rounded-lg flex items-center justify-center">
+                    <Wand2 className="w-3.5 h-3.5 text-[#00F5D4]" />
                   </div>
-                  <div className="rounded-xl bg-gradient-to-r from-[#EC4899]/18 to-[#7C3AED]/18 border border-[#EC4899]/35 px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase tracking-wider text-pink-300">
-                      After
-                    </div>
-                    <div className="text-xs font-medium text-[#F8FAFC] truncate">
-                      &ldquo;3 hidden AI tricks nobody told you...&rdquo;
-                    </div>
+                  <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#F8FAFC]/65">
+                    Caption Deck
+                  </span>
+                </div>
+                <div className="rounded-xl bg-black/40 border border-white/[0.05] px-3 py-2">
+                  <div className="font-tabular text-[9px] uppercase text-[#F8FAFC]/40">Before</div>
+                  <div className="text-xs text-[#F8FAFC]/55 truncate">&ldquo;New post&rdquo;</div>
+                </div>
+                <div className="rounded-xl bg-gradient-to-r from-[#FF5E3A]/20 via-[#FFD166]/10 to-[#00F5D4]/20 border border-[#00F5D4]/35 px-3 py-2">
+                  <div className="font-tabular text-[9px] uppercase text-[#00F5D4]">After</div>
+                  <div className="text-xs font-semibold text-[#F8FAFC] truncate">
+                    &ldquo;3 hidden tricks...&rdquo;
                   </div>
                 </div>
               </div>
-            </LiquidGlassCard>
+            </div>
           </div>
         </div>
-      </div>
+
+        {/* Bottom Physical Skeuomorphic Glass Keycaps */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <div className="glass-keycap px-4 py-2 inline-flex items-center gap-2 text-xs font-semibold cursor-default">
+            <Zap className="w-3.5 h-3.5 text-[#FFD166]" />
+            Live Sync
+          </div>
+          <div className="glass-keycap px-4 py-2 inline-flex items-center gap-2 text-xs font-semibold cursor-default">
+            <Target className="w-3.5 h-3.5 text-[#FF5E3A]" />
+            Reach Dial
+          </div>
+          <div className="glass-keycap px-4 py-2 inline-flex items-center gap-2 text-xs font-semibold cursor-default">
+            <Sparkles className="w-3.5 h-3.5 text-[#00F5D4]" />
+            AI Studio
+          </div>
+        </div>
+      </section>
     </div>
   )
 }
