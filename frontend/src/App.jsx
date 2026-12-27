@@ -39,7 +39,7 @@ export default function App() {
   const [studioContext, setStudioContext] = useState('')
   const [pendingIdea, setPendingIdea] = useState(null)
 
-  const oauthAttemptedRef = useRef(false)
+  const hasExchangedCode = useRef(false)
   const refreshAttemptedRef = useRef(false)
 
   const resetWorkspaceState = () => {
@@ -72,8 +72,9 @@ export default function App() {
   }
 
   const exchangeOAuthCode = (code) => {
-    if (!code || oauthAttemptedRef.current) return
-    oauthAttemptedRef.current = true
+    if (!code || hasExchangedCode.current) return
+    hasExchangedCode.current = true
+    window.history.replaceState({}, document.title, window.location.pathname)
     setIsWaitingForOAuth(false)
     setIsOAuthSyncing(true)
     setLoadFailed(false)
@@ -86,7 +87,6 @@ export default function App() {
         persistSession(data, { switchToOverview: true })
       })
       .catch((err) => {
-        oauthAttemptedRef.current = false
         setError(err.message || 'Could not complete Instagram sign-in. Please try again.')
       })
       .finally(() => {
@@ -143,6 +143,7 @@ export default function App() {
     const isPopup = Boolean(window.opener && window.opener !== window)
 
     if (isPopup && (code || oauthErr)) {
+      window.history.replaceState({}, document.title, window.location.pathname)
       if (code) {
         window.opener.postMessage({ type: 'OAUTH_CODE', code }, window.location.origin)
       } else {
@@ -153,12 +154,13 @@ export default function App() {
     }
 
     if (oauthErr) {
-      setError('Instagram sign-in was cancelled. Click Connect with Instagram to try again.')
       window.history.replaceState({}, document.title, window.location.pathname)
+      setError('Instagram sign-in was cancelled. Click Connect with Instagram to try again.')
       return
     }
 
     if (code) {
+      if (hasExchangedCode.current) return
       window.history.replaceState({}, document.title, window.location.pathname)
       exchangeOAuthCode(code)
       return
@@ -240,7 +242,7 @@ export default function App() {
   }
 
   const handleDisconnect = () => {
-    oauthAttemptedRef.current = false
+    hasExchangedCode.current = false
     refreshAttemptedRef.current = false
     clearStoredSession()
     setSession(null)
@@ -312,6 +314,7 @@ export default function App() {
       <OnboardingModal
         isWaitingForOAuth={isWaitingForOAuth}
         onStartOAuthWait={() => {
+          hasExchangedCode.current = false
           setError('')
           setIsWaitingForOAuth(true)
         }}
