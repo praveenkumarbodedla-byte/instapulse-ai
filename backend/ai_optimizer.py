@@ -186,9 +186,9 @@ Creator's top historical performing niche keywords:
 {keywords_str}
 
 Return ONLY the final ready-to-paste Instagram caption (no intro text, no quotes, no markdown labels, no bullet numbering) structured cleanly as:
-1. A scroll-stopping opening hook BEFORE the "More..." cutoff (strictly under 115 characters on the first line) tailored to a {media_type} posted on {timing_str}.
-2. Short, scannable body lines that preserve the creator's authentic voice and naturally weave in searchable Instagram SEO phrasing using 3–5 of the niche keywords above.
-3. A clear, natural save-and-comment Call-to-Action ending with an engaging question that sparks replies.
+1. A scroll-stopping opening hook BEFORE the "More..." cutoff (strictly under 115 characters on the first line) using curiosity, tension, or a bold takeaway tailored to a {media_type} posted on {timing_str}.
+2. Short, scannable body lines (with line breaks) that preserve the creator's authentic voice and naturally weave in searchable Instagram SEO phrasing using 3–5 of the niche keywords above.
+3. A clear save-and-share-focused Call-to-Action (encouraging viewers to save/bookmark this post for later) plus an engaging question that sparks replies.
 4. A final line containing 6–8 balanced hashtags combining broad discoverability tags and focused niche tags tied to the creator's topic."""
 
     from google import genai

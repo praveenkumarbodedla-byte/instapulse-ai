@@ -122,9 +122,11 @@ def _fetch_post_insights(
     access_token: str,
     timeout: int = 10,
 ) -> Dict[str, Any]:
-    """Fetch reach, saved, shares, and total_interactions for a media object."""
+    """Fetch reach, views/plays, saved, shares, and total_interactions for a media object."""
     metrics: Dict[str, Any] = {
         "reach": 0,
+        "views": 0,
+        "plays": 0,
         "saved": 0,
         "shares": 0,
         "total_interactions": 0,
@@ -137,14 +139,22 @@ def _fetch_post_insights(
             name = metric.get("name")
             values = metric.get("values", [])
             val = int(values[0].get("value", 0) or 0) if values else 0
-            if name in ("reach", "saved", "shares", "total_interactions"):
+            if name in ("reach", "views", "plays", "saved", "shares", "total_interactions"):
                 metrics[name] = val
                 metrics["returned_metrics"].add(name)
         if metrics["returned_metrics"]:
             metrics["available"] = True
+        # Prefer actual reach; if Reel reach is 0/absent, use plays/views when available.
+        if metrics["reach"] <= 0:
+            alt_reach = max(metrics["views"], metrics["plays"])
+            if alt_reach > 0:
+                metrics["reach"] = alt_reach
 
     metric_attempts = (
+        "reach,saved,shares,total_interactions,views",
+        "reach,saved,shares,total_interactions,plays",
         "reach,saved,shares,total_interactions",
+        "reach,saved,shares,views",
         "reach,saved,shares",
         "reach,saved",
     )
@@ -410,7 +420,8 @@ def fetch_live_instagram_data(
         reach = int(insights["reach"])
         saves = int(insights["saved"])
         shares = int(insights["shares"])
-        insights_available = "reach" in insights.get("returned_metrics", set())
+        returned = insights.get("returned_metrics", set())
+        insights_available = bool(returned & {"reach", "views", "plays"})
         raw_media_type = str(item.get("media_type", "IMAGE") or "IMAGE")
         product_type = str(item.get("media_product_type", "") or "").upper()
 

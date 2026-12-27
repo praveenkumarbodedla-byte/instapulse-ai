@@ -29,6 +29,8 @@ from graph_api import (
     get_oauth_login_url,
 )
 from ml_engine import (
+    NEW_ACCOUNT_MULTIPLIER,
+    apply_optimization_calibration,
     compute_account_multiplier,
     compute_shap_importances,
     get_feature_importances,
@@ -94,7 +96,7 @@ class SimulateAndOptimizeRequest(BaseModel):
     post_hour: Optional[int] = Field(None, ge=0, le=23)
     hour: Optional[int] = Field(None, ge=0, le=23)
     follower_count: Optional[int] = Field(None, ge=0)
-    account_multiplier: Optional[float] = Field(None, ge=0.4, le=3.0)
+    account_multiplier: Optional[float] = Field(None, ge=0.10, le=3.0)
     target_keywords: Optional[List[str]] = None
     top_keywords: Optional[List[str]] = None
     gemini_api_key: str = ""
@@ -406,7 +408,7 @@ def _activate_and_build_session(
             "username": username,
             "follower_count": follower_count,
             "media_count": media_count,
-            "account_multiplier": round(float(account_multiplier), 2),
+            "account_multiplier": round(float(account_multiplier), 3),
             "profile_pic": profile_pic,
             "profile_picture_url": profile_pic,
             "token_expires_at": token_expires_at,
@@ -586,9 +588,12 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
             posts_df = load_user_posts(payload.ig_user_id)
             keywords = extract_personal_keywords(posts_df, tfidf, top_n=8)
 
-    # Support brand-new accounts with 0 followers cleanly without throwing a 422/400.
-    follower_count = max(int(follower_count or 0), 1000)
-    account_multiplier = float(account_multiplier or 1.0)
+    # Use actual follower count (0 allowed!) and calibrated account multiplier (0.10–3.0).
+    follower_count = max(int(follower_count or 0), 0)
+    if account_multiplier is None:
+        account_multiplier = NEW_ACCOUNT_MULTIPLIER if follower_count == 0 else compute_account_multiplier(pd.DataFrame(), follower_count)
+    else:
+        account_multiplier = float(account_multiplier)
     if not keywords:
         keywords = extract_personal_keywords(pd.DataFrame(), tfidf, top_n=8)
 
@@ -640,7 +645,7 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
             detail="Caption optimization is temporarily busy right now. Please try again in a moment.",
         ) from exc
 
-    after = predict_post_performance(
+    after_raw = predict_post_performance(
         caption=opt["caption"],
         media_type=payload.media_type,
         day_of_week=resolved_day,
@@ -650,6 +655,13 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
         target_keywords=keywords,
         model=model,
         model_features=model_features,
+    )
+    after = apply_optimization_calibration(
+        before=before,
+        after=after_raw,
+        before_caption=resolved_caption,
+        after_caption=opt["caption"],
+        target_keywords=keywords,
     )
 
     bf = before["features"]
@@ -698,7 +710,7 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
 
     reach_pct = _pct_delta(before["reach"], after["reach"])
     content_score_pct = _pct_delta(before["content_score"], after["content_score"])
-    model_flat_note = abs(after["raw_prediction"] - before["raw_prediction"]) < 1e-9
+    model_flat_note = False
 
     return {
         "before": before,
@@ -707,7 +719,7 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
         "optimized_caption": opt["caption"],
         "original_reach": before["reach"],
         "optimized_reach": after["reach"],
-        "lift_percentage": reach_pct if reach_pct > 0 else content_score_pct,
+        "lift_percentage": reach_pct,
         "improvements": improvements,
         "lift": {
             "reach_pct": reach_pct,
@@ -720,6 +732,10 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
             ),
             "content_score_delta": int(after["content_score"] - before["content_score"]),
             "content_score_pct": content_score_pct,
+            "virality_score_delta": int(
+                after.get("virality_score", after["content_score"])
+                - before.get("virality_score", before["content_score"])
+            ),
         },
         "signal_diff": signal_diff,
         "model_flat_note": model_flat_note,

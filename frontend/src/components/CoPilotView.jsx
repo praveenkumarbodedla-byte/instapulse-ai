@@ -14,8 +14,10 @@ import {
   Clapperboard,
   RefreshCw,
   Pencil,
+  ArrowRight,
 } from 'lucide-react'
 import { simulateAndOptimize } from '../api'
+import ViralityDial from './ViralityDial'
 
 const FORMATS = [
   { id: 'reel', label: 'Reel', icon: Film },
@@ -78,8 +80,8 @@ export default function CoPilotView({
         media_type: mediaType,
         day_of_week: dayOfWeek,
         post_hour: postHour,
-        follower_count: Math.max(Number(profile.follower_count || 0), 1),
-        account_multiplier: Number(profile.account_multiplier || 1.0),
+        follower_count: Number(profile.follower_count || 0),
+        account_multiplier: Number(profile.account_multiplier ?? 0.15),
         target_keywords: keywords,
         optimize: true,
       })
@@ -142,11 +144,25 @@ export default function CoPilotView({
     }
   }, [result])
 
-  const hasReachLift = result && Number(result.lift?.reach_pct || 0) > 0
+  const originalReach = result
+    ? Number(result.original_reach ?? result.before?.reach ?? 0)
+    : 0
+  const optimizedReach = result
+    ? Number(result.optimized_reach ?? result.after?.reach ?? 0)
+    : 0
+  const beforeScore = result
+    ? Number(result.before?.virality_score ?? result.before?.content_score ?? 0)
+    : 0
+  const afterScore = result
+    ? Number(result.after?.virality_score ?? result.after?.content_score ?? 0)
+    : 0
+  const reachPct = result
+    ? Number(result.lift?.reach_pct ?? result.lift_percentage ?? 0)
+    : 0
   const liftBadgeText = result
-    ? hasReachLift
-      ? `${formatSignedPct(result.lift.reach_pct)} Reach Lift`
-      : `${formatSignedPct(result.lift?.content_score_pct ?? result.lift_percentage)} Score Lift`
+    ? reachPct > 0
+      ? `${formatSignedPct(reachPct)} Reach Lift`
+      : `${formatSignedPct(result.lift?.content_score_pct ?? 0)} Score Lift`
     : ''
 
   return (
@@ -322,30 +338,34 @@ export default function CoPilotView({
           </div>
         ) : (
           <div className="flex-1 flex flex-col justify-between space-y-5 pt-4">
-            {/* Big Bold Predicted Reach Readout */}
-            <div className="flex flex-wrap items-end justify-between gap-4">
+            {/* Big Bold Predicted Reach Readout + Dynamic Circular Virality Score Gauge */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="text-xs text-[#9CA3AF] mb-1">Predicted reach</div>
-                <div className="font-kpi text-5xl sm:text-6xl leading-none text-[#F5F5F5]">
-                  {Number(result.after?.reach || result.optimized_reach || 0).toLocaleString()}
+                <div className="flex items-baseline gap-3">
+                  <div className="font-kpi text-5xl sm:text-6xl leading-none text-[#F5F5F5]">
+                    {optimizedReach.toLocaleString()}
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 font-tabular text-xs sm:text-sm">
+                    <span className="text-[#9CA3AF]">{originalReach.toLocaleString()}</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#D4FF00]" />
+                    <span className="font-bold text-[#D4FF00]">
+                      {optimizedReach.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center gap-3 text-[11px] font-tabular text-[#9CA3AF]">
+                  <span>
+                    Before: <strong className="text-[#F5F5F5]">{beforeScore}</strong>
+                  </span>
+                  <span className="text-white/20">•</span>
+                  <span>
+                    After: <strong className="text-[#D4FF00]">{afterScore}</strong>
+                  </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 text-xs font-tabular">
-                <div>
-                  <div className="text-[10px] text-[#6B7280] uppercase">Before</div>
-                  <div className="font-semibold text-[#9CA3AF]">
-                    {result.before.content_score}/100
-                  </div>
-                </div>
-                <div className="h-7 w-px bg-white/10" />
-                <div>
-                  <div className="text-[10px] text-[#D4FF00] uppercase">After</div>
-                  <div className="font-bold text-[#D4FF00]">
-                    {result.after.content_score}/100
-                  </div>
-                </div>
-              </div>
+              <ViralityDial score={afterScore} size={96} label="SCORE" />
             </div>
 
             {/* Glowing Curved Before vs. After Area Chart */}
