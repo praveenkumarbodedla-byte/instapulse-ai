@@ -21,12 +21,18 @@ POST_COLUMNS = [
     "thumbnail_url",
     "permalink",
     "insights_available",
+    "reach_available",
+    "views_available",
+    "saves_available",
+    "shares_available",
+    "insights_error",
     "timestamp",
     "likes",
     "comments",
     "saves",
     "shares",
     "reach",
+    "views",
 ]
 
 
@@ -105,11 +111,17 @@ def init_db(db_path: Path = DB_PATH) -> None:
             )
 
         _ensure_column(conn, "posts", "shares", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "posts", "views", "INTEGER")
         _ensure_column(conn, "posts", "media_product_type", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "posts", "media_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "posts", "thumbnail_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "posts", "permalink", "TEXT NOT NULL DEFAULT ''")
-        _ensure_column(conn, "posts", "insights_available", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column(conn, "posts", "insights_available", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "posts", "reach_available", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "posts", "views_available", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "posts", "saves_available", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "posts", "shares_available", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "posts", "insights_error", "TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
 
@@ -209,10 +221,31 @@ def save_user_posts(
     if not records:
         return 0
 
+    def _opt_int(val: Any) -> Optional[int]:
+        if val is None or val == "":
+            return None
+        try:
+            if pd.isna(val):
+                return None
+            return int(val)
+        except (ValueError, TypeError):
+            return None
+
     rows = []
     for row in records:
         ts_val = row.get("timestamp", "")
         ts_str = ts_val.isoformat() if hasattr(ts_val, "isoformat") else str(ts_val)
+
+        reach_val = _opt_int(row.get("reach"))
+        views_val = _opt_int(row.get("views"))
+        saves_val = _opt_int(row.get("saves"))
+        shares_val = _opt_int(row.get("shares"))
+
+        reach_avail = 1 if bool(row.get("reach_available", reach_val is not None)) else 0
+        views_avail = 1 if bool(row.get("views_available", views_val is not None)) else 0
+        saves_avail = 1 if bool(row.get("saves_available", saves_val is not None)) else 0
+        shares_avail = 1 if bool(row.get("shares_available", shares_val is not None)) else 0
+        ins_avail = 1 if bool(row.get("insights_available", reach_avail or views_avail or saves_avail or shares_avail)) else 0
 
         rows.append(
             (
@@ -224,13 +257,19 @@ def save_user_posts(
                 str(row.get("media_url", "") or ""),
                 str(row.get("thumbnail_url", "") or ""),
                 str(row.get("permalink", "") or ""),
-                1 if bool(row.get("insights_available", True)) else 0,
+                ins_avail,
+                reach_avail,
+                views_avail,
+                saves_avail,
+                shares_avail,
+                str(row.get("insights_error", "") or ""),
                 ts_str,
                 int(row.get("likes", 0) or 0),
                 int(row.get("comments", 0) or 0),
-                int(row.get("saves", 0) or 0),
-                int(row.get("shares", 0) or 0),
-                int(row.get("reach", 0) or 0),
+                int(saves_val or 0),
+                int(shares_val or 0),
+                int(reach_val or 0),
+                views_val,
             )
         )
 
@@ -247,14 +286,20 @@ def save_user_posts(
                 thumbnail_url,
                 permalink,
                 insights_available,
+                reach_available,
+                views_available,
+                saves_available,
+                shares_available,
+                insights_error,
                 timestamp,
                 likes,
                 comments,
                 saves,
                 shares,
-                reach
+                reach,
+                views
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(post_id) DO UPDATE SET
                 ig_user_id = excluded.ig_user_id,
                 caption = excluded.caption,
@@ -264,12 +309,18 @@ def save_user_posts(
                 thumbnail_url = excluded.thumbnail_url,
                 permalink = excluded.permalink,
                 insights_available = excluded.insights_available,
+                reach_available = excluded.reach_available,
+                views_available = excluded.views_available,
+                saves_available = excluded.saves_available,
+                shares_available = excluded.shares_available,
+                insights_error = excluded.insights_error,
                 timestamp = excluded.timestamp,
                 likes = excluded.likes,
                 comments = excluded.comments,
                 saves = excluded.saves,
                 shares = excluded.shares,
-                reach = excluded.reach
+                reach = excluded.reach,
+                views = excluded.views
             """,
             rows,
         )
@@ -286,8 +337,10 @@ def load_user_posts(ig_user_id: str, db_path: Path = DB_PATH) -> pd.DataFrame:
         df = pd.read_sql_query(
             """
             SELECT post_id, ig_user_id, caption, media_type,
-                   media_product_type, media_url, thumbnail_url, permalink, insights_available,
-                   timestamp, likes, comments, saves, shares, reach
+                   media_product_type, media_url, thumbnail_url, permalink,
+                   insights_available, reach_available, views_available,
+                   saves_available, shares_available, insights_error,
+                   timestamp, likes, comments, saves, shares, reach, views
             FROM posts
             WHERE ig_user_id = ?
             ORDER BY timestamp DESC
@@ -301,15 +354,20 @@ def load_user_posts(ig_user_id: str, db_path: Path = DB_PATH) -> pd.DataFrame:
 
     df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
     for col in ("likes", "comments", "saves", "shares", "reach"):
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).astype(int)
-    ins_series = df["insights_available"] if "insights_available" in df.columns else pd.Series(1, index=df.index)
-    df["insights_available"] = (
-        pd.to_numeric(ins_series, errors="coerce").fillna(1).astype(int).astype(bool)
+        col_s = df[col] if col in df.columns else pd.Series(0, index=df.index)
+        df[col] = pd.to_numeric(col_s, errors="coerce").fillna(0).astype(int)
+    views_s = df["views"] if "views" in df.columns else pd.Series(pd.NA, index=df.index)
+    df["views"] = pd.to_numeric(views_s, errors="coerce")
+    for flag_col in ("insights_available", "reach_available", "views_available", "saves_available", "shares_available"):
+        flag_s = df[flag_col] if flag_col in df.columns else pd.Series(0, index=df.index)
+        df[flag_col] = pd.to_numeric(flag_s, errors="coerce").fillna(0).astype(int).astype(bool)
+    df["insights_error"] = (
+        df["insights_error"].fillna("").astype(str) if "insights_error" in df.columns else ""
     )
     df["media_type"] = df["media_type"].astype(str).str.lower()
-    df["media_product_type"] = df.get("media_product_type", "").fillna("").astype(str).str.upper()
-    df["media_url"] = df.get("media_url", "").fillna("").astype(str)
-    df["thumbnail_url"] = df.get("thumbnail_url", "").fillna("").astype(str)
-    df["permalink"] = df.get("permalink", "").fillna("").astype(str)
+    df["media_product_type"] = df["media_product_type"].fillna("").astype(str).str.upper()
+    df["media_url"] = df["media_url"].fillna("").astype(str)
+    df["thumbnail_url"] = df["thumbnail_url"].fillna("").astype(str)
+    df["permalink"] = df["permalink"].fillna("").astype(str)
     df["caption"] = df["caption"].fillna("").astype(str)
     return df

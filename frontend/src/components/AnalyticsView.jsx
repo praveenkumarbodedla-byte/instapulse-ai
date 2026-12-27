@@ -8,6 +8,10 @@ import {
   Sparkles,
   Bookmark,
   Camera,
+  RefreshCw,
+  AlertCircle,
+  Play,
+  Share2,
 } from 'lucide-react'
 
 const HEATMAP_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -150,12 +154,15 @@ export default function AnalyticsView({
   analytics,
   focusedPost = null,
   onClearFocus,
+  isRefreshing = false,
+  onManualRefresh,
 }) {
   const [driverMode, setDriverMode] = useState('content')
   const [hoveredCell, setHoveredCell] = useState(null)
 
   const {
     kpis,
+    insights_status: insightsStatus = {},
     heatmap,
     audience_active_hours: activeHours = [],
     feature_importances_actionable: impActionable = [],
@@ -166,7 +173,16 @@ export default function AnalyticsView({
   const followers = Number(profile?.follower_count || 0)
   const isNewAccount = followers <= 0
   const multiplier = Number(profile?.account_multiplier || 1)
-  const engRate = Number(kpis?.avg_engagement_rate || 0)
+  const multiplierSource =
+    insightsStatus?.multiplier_source || profile?.multiplier_source || 'default_baseline'
+  const avgReach = kpis?.avg_reach
+  const avgViews = kpis?.avg_views
+  const engRate = kpis?.avg_engagement_rate
+  const engBasis = kpis?.engagement_rate_basis || (isNewAccount ? 'unavailable' : 'followers')
+  const formatOptional = (val) =>
+    val === null || val === undefined || Number.isNaN(Number(val))
+      ? '—'
+      : Number(val).toLocaleString()
 
   const { slotMap, slotMin, slotMax, hasPopulatedSlots } = useMemo(() => {
     const accum = new Map()
@@ -206,6 +222,46 @@ export default function AnalyticsView({
 
   return (
     <div className="space-y-5 animate-rise">
+      {/* Header Row with Refresh Insights Action */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-[#9CA3AF]">
+          {recentPosts.length > 0
+            ? `Showing ${kpis?.posts_analyzed ?? recentPosts.length} synced post(s) · Reach & Views tracked separately`
+            : 'Connect and publish to track real Instagram Insights'}
+        </div>
+        {onManualRefresh && (
+          <button
+            type="button"
+            onClick={onManualRefresh}
+            disabled={isRefreshing}
+            className="ov-focus inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#D4FF00]/12 border border-[#D4FF00]/35 text-xs font-semibold text-[#D4FF00] hover:bg-[#D4FF00]/20 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            {isRefreshing ? 'Refreshing Insights…' : 'Refresh Insights'}
+          </button>
+        )}
+      </div>
+
+      {/* Honest Diagnostic Banner when Meta Insights are unavailable */}
+      {recentPosts.length > 0 && Number(insightsStatus?.missing_insights_count || 0) > 0 && (
+        <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100">
+          <AlertCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="font-semibold">
+              {insightsStatus.permission_missing
+                ? 'Instagram Insights permission is missing on the current login'
+                : `Insights unavailable for ${insightsStatus.missing_insights_count} post(s)`}
+            </div>
+            <p className="text-[11px] text-amber-100/80 leading-relaxed">
+              {insightsStatus.permission_missing
+                ? 'Ensure instagram_manage_insights is enabled for your Instagram account in Meta, then sign out and reconnect once to sync live Reach, Views, Saves, and Shares.'
+                : insightsStatus.last_error ||
+                  'Unavailable metrics are shown as “—” instead of zero.'}
+            </p>
+          </div>
+        </div>
+      )}
+
       {focusedPost && (
         <div className="dash-card-focal p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -279,7 +335,7 @@ export default function AnalyticsView({
           </div>
         </div>
 
-        {/* Avg Reach */}
+        {/* Avg Reach (valid reach values only; separate from Views) */}
         <div className="dash-card p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#9CA3AF] flex items-center gap-1.5">
@@ -291,10 +347,14 @@ export default function AnalyticsView({
           <div className="flex items-end justify-between gap-2">
             <div>
               <div className="font-kpi text-4xl xl:text-[42px] leading-none text-[#F5F5F5]">
-                {Number(kpis?.avg_reach || 0).toLocaleString()}
+                {formatOptional(avgReach)}
               </div>
               <div className="text-[11px] text-[#6B7280] mt-1.5">
-                {kpis?.top_format && kpis.top_format !== 'N/A'
+                {avgViews !== null && avgViews !== undefined
+                  ? `Avg Views: ${Number(avgViews).toLocaleString()}`
+                  : avgReach === null || avgReach === undefined
+                  ? 'Insights unavailable'
+                  : kpis?.top_format && kpis.top_format !== 'N/A'
                   ? `Top: ${kpis.top_format}`
                   : 'Ready to track'}
               </div>
@@ -303,25 +363,39 @@ export default function AnalyticsView({
           </div>
         </div>
 
-        {/* Engagement Rate (safe zero-follower handling!) */}
+        {/* Engagement Rate (uses ER by reach when follower_count is 0!) */}
         <div className="dash-card p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <span className="font-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-[#9CA3AF] flex items-center gap-1.5">
               <Heart className="w-3.5 h-3.5 text-[#D4FF00]" />
               Engagement
             </span>
-            <span className="text-[10px] font-tabular text-[#6B7280]">RATE</span>
+            <span className="text-[10px] font-tabular text-[#6B7280]">
+              {engBasis === 'reach' ? 'BY REACH' : 'RATE'}
+            </span>
           </div>
           <div className="flex items-end justify-between gap-2">
             <div>
               <div className="font-kpi text-4xl xl:text-[42px] leading-none text-[#F5F5F5]">
-                {isNewAccount ? 'New' : `${engRate.toFixed(2)}%`}
+                {engRate !== null && engRate !== undefined
+                  ? `${Number(engRate).toFixed(2)}%`
+                  : '—'}
               </div>
               <div className="text-[11px] text-[#6B7280] mt-1.5">
-                {isNewAccount ? 'Baseline account' : 'Likes, saves & shares'}
+                {engBasis === 'reach'
+                  ? 'By reach (0 followers)'
+                  : engBasis === 'followers'
+                  ? 'Likes, saves & shares'
+                  : 'Awaiting reach data'}
               </div>
             </div>
-            <MiniRadialRing pct={isNewAccount ? 18 : Math.min(100, engRate * 8)} />
+            <MiniRadialRing
+              pct={
+                engRate !== null && engRate !== undefined
+                  ? Math.min(100, Number(engRate) * 8)
+                  : 0
+              }
+            />
           </div>
         </div>
 
@@ -341,7 +415,13 @@ export default function AnalyticsView({
               <div className="font-kpi text-4xl xl:text-[42px] leading-none text-[#D4FF00]">
                 {multiplier.toFixed(2)}×
               </div>
-              <div className="text-[11px] text-[#9CA3AF] mt-1.5">vs. creator average</div>
+              <div className="text-[11px] text-[#9CA3AF] mt-1.5">
+                {multiplierSource === 'actual_reach'
+                  ? 'from live reach'
+                  : multiplierSource === 'engagement_estimate'
+                  ? 'est. (no reach yet)'
+                  : 'baseline account'}
+              </div>
             </div>
             <MiniRadialRing pct={Math.min(100, (multiplier / 3.0) * 100)} />
           </div>
@@ -554,7 +634,7 @@ export default function AnalyticsView({
               return (
               <div
                 key={p.post_id}
-                className={`min-w-[270px] max-w-[270px] snap-start rounded-2xl bg-white/[0.03] backdrop-blur-xl border p-4 flex flex-col justify-between transition-all shrink-0 ${
+                className={`min-w-[308px] max-w-[308px] snap-start rounded-2xl bg-white/[0.03] backdrop-blur-xl border p-4 flex flex-col justify-between transition-all shrink-0 ${
                   isFocused
                     ? 'border-[#D4FF39] ring-1 ring-[#D4FF39]/40'
                     : 'border-white/[0.09] hover:border-[#D4FF00]/40'
@@ -574,29 +654,45 @@ export default function AnalyticsView({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/[0.07]">
+                <div className="grid grid-cols-5 gap-1.5 pt-3 border-t border-white/[0.07]">
                   <div>
-                    <div className="text-[9px] text-[#6B7280] flex items-center gap-1">
+                    <div className="text-[9px] text-[#6B7280] flex items-center gap-0.5">
                       <Eye className="w-2.5 h-2.5" /> Reach
                     </div>
-                    <div className="font-kpi text-lg leading-tight text-[#F5F5F5] mt-0.5">
-                      {p.reach.toLocaleString()}
+                    <div className="font-kpi text-base leading-tight text-[#F5F5F5] mt-0.5">
+                      {formatOptional(p.reach_value ?? p.reach)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[9px] text-[#6B7280] flex items-center gap-1">
+                    <div className="text-[9px] text-[#6B7280] flex items-center gap-0.5">
+                      <Play className="w-2.5 h-2.5" /> Views
+                    </div>
+                    <div className="font-kpi text-base leading-tight text-[#F5F5F5] mt-0.5">
+                      {formatOptional(p.views_value ?? p.views)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] text-[#6B7280] flex items-center gap-0.5">
                       <Heart className="w-2.5 h-2.5" /> Likes
                     </div>
-                    <div className="font-kpi text-lg leading-tight text-[#F5F5F5] mt-0.5">
-                      {p.likes.toLocaleString()}
+                    <div className="font-kpi text-base leading-tight text-[#F5F5F5] mt-0.5">
+                      {Number(p.likes || 0).toLocaleString()}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[9px] text-[#6B7280] flex items-center gap-1">
+                    <div className="text-[9px] text-[#6B7280] flex items-center gap-0.5">
                       <Bookmark className="w-2.5 h-2.5" /> Saves
                     </div>
-                    <div className="font-kpi text-lg leading-tight text-[#D4FF00] mt-0.5">
-                      {p.saves.toLocaleString()}
+                    <div className="font-kpi text-base leading-tight text-[#D4FF00] mt-0.5">
+                      {formatOptional(p.saves_value ?? p.saves)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] text-[#6B7280] flex items-center gap-0.5">
+                      <Share2 className="w-2.5 h-2.5" /> Shares
+                    </div>
+                    <div className="font-kpi text-base leading-tight text-[#F5F5F5] mt-0.5">
+                      {formatOptional(p.shares_value ?? p.shares)}
                     </div>
                   </div>
                 </div>

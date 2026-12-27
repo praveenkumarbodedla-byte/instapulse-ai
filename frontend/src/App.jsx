@@ -400,6 +400,8 @@ export default function App() {
                   <AnalyticsView
                     profile={session.profile}
                     analytics={session.analytics}
+                    isRefreshing={isRefreshing}
+                    onManualRefresh={handleManualRefresh}
                   />
                 ) : (
                   <CoPilotView

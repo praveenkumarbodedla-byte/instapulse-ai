@@ -24,6 +24,7 @@ from ai_optimizer import extract_personal_keywords, optimize_caption_closed_loop
 from database import get_user_session, init_db, load_user_posts, save_user_posts, save_user_session
 from graph_api import (
     DEFAULT_SCOPES,
+    ensure_oauth_scopes,
     exchange_code_for_long_lived_token,
     fetch_live_instagram_data,
     get_oauth_login_url,
@@ -32,6 +33,7 @@ from ml_engine import (
     NEW_ACCOUNT_MULTIPLIER,
     apply_optimization_calibration,
     compute_account_multiplier,
+    compute_account_multiplier_with_source,
     compute_shap_importances,
     evaluate_posting_time,
     get_feature_importances,
@@ -131,6 +133,7 @@ def _build_analytics_payload(
     model: Any,
     model_features: List[str],
     active_hours: Optional[List[Dict[str, Any]]] = None,
+    multiplier_source: str = "default_baseline",
 ) -> Dict[str, Any]:
     df = posts_df.copy()
 
@@ -163,9 +166,21 @@ def _build_analytics_payload(
         return {
             "kpis": {
                 "posts_analyzed": 0,
-                "avg_reach": 0,
-                "avg_engagement_rate": 0.0,
+                "avg_reach": None,
+                "avg_views": None,
+                "avg_engagement_rate": None,
+                "engagement_rate_basis": "unavailable",
                 "top_format": "N/A",
+            },
+            "insights_status": {
+                "reach_available_count": 0,
+                "views_available_count": 0,
+                "saves_available_count": 0,
+                "shares_available_count": 0,
+                "missing_insights_count": 0,
+                "permission_missing": False,
+                "last_error": "",
+                "multiplier_source": multiplier_source,
             },
             "format_breakdown": [],
             "heatmap": {
@@ -214,50 +229,124 @@ def _build_analytics_payload(
         }
 
     df["timestamp"] = to_ist_series(df["timestamp"])
-    df["interactions"] = df["likes"] + df["comments"] + df["saves"] + df.get("shares", 0)
-    safe_followers = max(int(follower_count), 1)
-    df["engagement_rate"] = (df["interactions"] / safe_followers) * 100.0
+    shares_s = df["shares"] if "shares" in df.columns else pd.Series(0, index=df.index)
+    likes_s = pd.to_numeric(df["likes"], errors="coerce").fillna(0)
+    comments_s = pd.to_numeric(df["comments"], errors="coerce").fillna(0)
+    saves_s = pd.to_numeric(df["saves"], errors="coerce").fillna(0)
+    shares_num = pd.to_numeric(shares_s, errors="coerce").fillna(0)
+    df["interactions"] = likes_s + comments_s + saves_s + shares_num
+
+    reach_avail_s = (
+        df["reach_available"].astype(bool)
+        if "reach_available" in df.columns
+        else pd.Series(False, index=df.index)
+    )
+    views_avail_s = (
+        df["views_available"].astype(bool)
+        if "views_available" in df.columns
+        else pd.Series(False, index=df.index)
+    )
+    saves_avail_s = (
+        df["saves_available"].astype(bool)
+        if "saves_available" in df.columns
+        else pd.Series(False, index=df.index)
+    )
+    shares_avail_s = (
+        df["shares_available"].astype(bool)
+        if "shares_available" in df.columns
+        else pd.Series(False, index=df.index)
+    )
+    ins_err_s = (
+        df["insights_error"].fillna("").astype(str)
+        if "insights_error" in df.columns
+        else pd.Series("", index=df.index)
+    )
+
+    reach_num = pd.to_numeric(df["reach"], errors="coerce").fillna(0)
+    views_num = (
+        pd.to_numeric(df["views"], errors="coerce")
+        if "views" in df.columns
+        else pd.Series(pd.NA, index=df.index)
+    )
+
+    # Calculate average reach ONLY across posts where Meta actually returned reach.
+    valid_reach_vals = reach_num[reach_avail_s]
+    avg_reach_val: Optional[int] = (
+        int(round(float(valid_reach_vals.mean()))) if not valid_reach_vals.empty else None
+    )
+
+    # Keep average views strictly separate from reach.
+    valid_views_vals = views_num[views_avail_s].dropna()
+    avg_views_val: Optional[int] = (
+        int(round(float(valid_views_vals.mean()))) if not valid_views_vals.empty else None
+    )
+
+    # Engagement rate: by followers when follower_count > 0; by reach when follower_count == 0.
+    if int(follower_count) > 0:
+        df["engagement_rate"] = (df["interactions"] / float(follower_count)) * 100.0
+        avg_eng_rate: Optional[float] = round(float(df["engagement_rate"].mean()), 2)
+        eng_basis = "followers"
+    else:
+        pos_reach_mask = reach_avail_s & (reach_num > 0)
+        if pos_reach_mask.any():
+            er_by_reach = (df.loc[pos_reach_mask, "interactions"] / reach_num.loc[pos_reach_mask]) * 100.0
+            df["engagement_rate"] = 0.0
+            df.loc[pos_reach_mask, "engagement_rate"] = er_by_reach
+            avg_eng_rate = round(float(er_by_reach.mean()), 2)
+            eng_basis = "reach"
+        else:
+            df["engagement_rate"] = 0.0
+            avg_eng_rate = None
+            eng_basis = "unavailable"
+
     df["day_of_week"] = df["timestamp"].dt.day_name()
     df["post_hour"] = df["timestamp"].dt.hour
 
-    format_df = (
-        df.groupby("media_type", as_index=False)
-        .agg(
-            avg_reach=("reach", "mean"),
-            avg_saves=("saves", "mean"),
-            avg_shares=("shares", "mean"),
-            avg_likes=("likes", "mean"),
-            avg_comments=("comments", "mean"),
-            post_count=("post_id", "count"),
+    format_rows = []
+    for mtype, grp in df.groupby("media_type"):
+        grp_r_avail = grp["reach_available"].astype(bool) if "reach_available" in grp.columns else pd.Series(False, index=grp.index)
+        grp_r_num = pd.to_numeric(grp["reach"], errors="coerce").fillna(0)
+        grp_valid_r = grp_r_num[grp_r_avail]
+        grp_v_avail = grp["views_available"].astype(bool) if "views_available" in grp.columns else pd.Series(False, index=grp.index)
+        grp_v_num = pd.to_numeric(grp["views"], errors="coerce") if "views" in grp.columns else pd.Series(pd.NA, index=grp.index)
+        grp_valid_v = grp_v_num[grp_v_avail].dropna()
+        grp_s_avail = grp["saves_available"].astype(bool) if "saves_available" in grp.columns else pd.Series(False, index=grp.index)
+        grp_s_num = pd.to_numeric(grp["saves"], errors="coerce").fillna(0)
+        grp_valid_s = grp_s_num[grp_s_avail]
+        grp_sh_avail = grp["shares_available"].astype(bool) if "shares_available" in grp.columns else pd.Series(False, index=grp.index)
+        grp_sh_num = pd.to_numeric(grp["shares"], errors="coerce").fillna(0)
+        grp_valid_sh = grp_sh_num[grp_sh_avail]
+        format_rows.append(
+            {
+                "media_type": str(mtype),
+                "label": str(mtype).title(),
+                "avg_reach": int(round(float(grp_valid_r.mean()))) if not grp_valid_r.empty else None,
+                "avg_views": int(round(float(grp_valid_v.mean()))) if not grp_valid_v.empty else None,
+                "avg_saves": int(round(float(grp_valid_s.mean()))) if not grp_valid_s.empty else None,
+                "avg_shares": int(round(float(grp_valid_sh.mean()))) if not grp_valid_sh.empty else None,
+                "avg_likes": int(round(float(pd.to_numeric(grp["likes"], errors="coerce").fillna(0).mean()))),
+                "avg_comments": int(round(float(pd.to_numeric(grp["comments"], errors="coerce").fillna(0).mean()))),
+                "post_count": int(len(grp)),
+            }
         )
-        .sort_values("avg_reach", ascending=False)
+    format_breakdown = sorted(
+        format_rows,
+        key=lambda x: (x["avg_reach"] if x["avg_reach"] is not None else -1, x["post_count"]),
+        reverse=True,
     )
-
-    format_breakdown = [
-        {
-            "media_type": str(r["media_type"]),
-            "label": str(r["media_type"]).title(),
-            "avg_reach": int(round(float(r["avg_reach"]))),
-            "avg_saves": int(round(float(r["avg_saves"]))),
-            "avg_shares": int(round(float(r["avg_shares"]))),
-            "avg_likes": int(round(float(r["avg_likes"]))),
-            "avg_comments": int(round(float(r["avg_comments"]))),
-            "post_count": int(r["post_count"]),
-        }
-        for _, r in format_df.iterrows()
-    ]
     top_format = format_breakdown[0]["label"] if format_breakdown else "N/A"
 
     heat_src = df.dropna(subset=["day_of_week", "post_hour"]).copy()
     heat_src["post_hour"] = heat_src["post_hour"].astype(int)
+    heat_src["reach_safe"] = pd.to_numeric(heat_src["reach"], errors="coerce")
     grouped = (
         heat_src.groupby(["day_of_week", "post_hour"], as_index=False)
-        .agg(avg_reach=("reach", "mean"), post_count=("post_id", "count"))
+        .agg(avg_reach=("reach_safe", "mean"), post_count=("post_id", "count"))
     )
     hours_sorted = sorted(grouped["post_hour"].unique().tolist()) if not grouped.empty else []
     cell_lookup = {
         (str(r["day_of_week"]), int(r["post_hour"])): (
-            int(round(float(r["avg_reach"]))),
+            int(round(float(r["avg_reach"]))) if pd.notna(r["avg_reach"]) else 0,
             int(r["post_count"]),
         )
         for _, r in grouped.iterrows()
@@ -276,7 +365,27 @@ def _build_analytics_payload(
         media_type_raw = str(r.get("media_type", "image") or "image").lower()
         product_type = str(r.get("media_product_type", "") or "").upper()
         is_reel = product_type in ("REELS", "REEL") or media_type_raw in ("reel", "reels", "video")
-        ins_avail = bool(r.get("insights_available", True))
+        reach_avail = bool(r.get("reach_available", False))
+        views_avail = bool(r.get("views_available", False))
+        saves_avail = bool(r.get("saves_available", False))
+        shares_avail = bool(r.get("shares_available", False))
+        ins_avail = bool(reach_avail or views_avail or saves_avail or shares_avail)
+
+        reach_val = int(r["reach"]) if reach_avail else None
+        raw_v = r.get("views")
+        views_val = int(raw_v) if views_avail and raw_v is not None and pd.notna(raw_v) else None
+        saves_val = int(r["saves"]) if saves_avail else None
+        shares_val = int(r.get("shares", 0)) if shares_avail else None
+
+        likes_val = int(r["likes"])
+        comments_val = int(r["comments"])
+        interactions_val = likes_val + comments_val + (saves_val or 0) + (shares_val or 0)
+        er_by_reach = (
+            round((interactions_val / reach_val) * 100.0, 2)
+            if reach_val is not None and reach_val > 0
+            else None
+        )
+
         return {
             "post_id": str(r["post_id"]),
             "media_type": media_type_raw.title(),
@@ -284,15 +393,23 @@ def _build_analytics_payload(
             "is_reel": is_reel,
             "timestamp": ts.strftime("%Y-%m-%d %H:%M") if pd.notna(ts) else "",
             "timestamp_iso": ts.isoformat() if pd.notna(ts) else "",
-            "reach": int(r["reach"]),
-            "reach_value": int(r["reach"]) if ins_avail else None,
-            "likes": int(r["likes"]),
-            "comments": int(r["comments"]),
-            "saves": int(r["saves"]),
-            "saves_value": int(r["saves"]) if ins_avail else None,
-            "shares": int(r.get("shares", 0)),
-            "shares_value": int(r.get("shares", 0)) if ins_avail else None,
+            "reach": reach_val,
+            "reach_value": reach_val,
+            "views": views_val,
+            "views_value": views_val,
+            "likes": likes_val,
+            "comments": comments_val,
+            "saves": saves_val,
+            "saves_value": saves_val,
+            "shares": shares_val,
+            "shares_value": shares_val,
+            "engagement_rate_by_reach": er_by_reach,
             "insights_available": ins_avail,
+            "reach_available": reach_avail,
+            "views_available": views_avail,
+            "saves_available": saves_avail,
+            "shares_available": shares_avail,
+            "insights_error": str(r.get("insights_error", "") or ""),
             "media_url": str(r.get("media_url", "") or ""),
             "thumbnail_url": str(r.get("thumbnail_url", "") or ""),
             "permalink": str(r.get("permalink", "") or ""),
@@ -303,12 +420,31 @@ def _build_analytics_payload(
     reels_list = [p for p in all_serialized if p["is_reel"]]
     recent_rows = all_serialized[:20]
 
+    non_empty_errors = [e for e in ins_err_s.tolist() if e.strip()]
+    last_ins_error = non_empty_errors[0] if non_empty_errors else ""
+    perm_missing = any(
+        ("permission" in e.lower() or "instagram_manage_insights" in e.lower() or "not authorized" in e.lower())
+        for e in non_empty_errors
+    )
+
     return {
         "kpis": {
             "posts_analyzed": int(len(df)),
-            "avg_reach": int(round(float(df["reach"].mean()))),
-            "avg_engagement_rate": round(float(df["engagement_rate"].mean()), 2),
+            "avg_reach": avg_reach_val,
+            "avg_views": avg_views_val,
+            "avg_engagement_rate": avg_eng_rate,
+            "engagement_rate_basis": eng_basis,
             "top_format": top_format,
+        },
+        "insights_status": {
+            "reach_available_count": int(reach_avail_s.sum()),
+            "views_available_count": int(views_avail_s.sum()),
+            "saves_available_count": int(saves_avail_s.sum()),
+            "shares_available_count": int(shares_avail_s.sum()),
+            "missing_insights_count": int((~reach_avail_s).sum()),
+            "permission_missing": perm_missing,
+            "last_error": last_ins_error,
+            "multiplier_source": multiplier_source,
         },
         "media_summary": {
             "total_posts": int(len(all_serialized)),
@@ -378,7 +514,9 @@ def _activate_and_build_session(
     profile_pic = str(profile.get("profile_pic", "") or "")
     last_synced = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-    account_multiplier = compute_account_multiplier(posts_df, follower_count)
+    account_multiplier, multiplier_source = compute_account_multiplier_with_source(
+        posts_df, follower_count
+    )
 
     save_user_session(
         ig_user_id=ig_user_id,
@@ -400,6 +538,7 @@ def _activate_and_build_session(
         model,
         model_features,
         active_hours=active_hours,
+        multiplier_source=multiplier_source,
     )
 
     bucket_cols = [c for c in model_features if c.startswith("performance_bucket_label_")]
@@ -413,6 +552,7 @@ def _activate_and_build_session(
             "follower_count": follower_count,
             "media_count": media_count,
             "account_multiplier": round(float(account_multiplier), 3),
+            "multiplier_source": multiplier_source,
             "profile_pic": profile_pic,
             "profile_picture_url": profile_pic,
             "token_expires_at": token_expires_at,
@@ -450,9 +590,10 @@ def oauth_url(
 ) -> Dict[str, Any]:
     env_login_url = os.environ.get("META_LOGIN_URL", "").strip()
     if env_login_url and not app_id:
+        safe_url = ensure_oauth_scopes(env_login_url, DEFAULT_SCOPES)
         return {
-            "url": env_login_url,
-            "oauth_url": env_login_url,
+            "url": safe_url,
+            "oauth_url": safe_url,
             "configured": True,
             "redirect_uri": os.environ.get("META_REDIRECT_URI", "").strip(),
             "scopes": list(DEFAULT_SCOPES),

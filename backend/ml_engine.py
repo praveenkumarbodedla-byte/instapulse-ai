@@ -111,53 +111,79 @@ def _get_shap_explainer(model: Any) -> Any:
     return _CACHED_EXPLAINER
 
 
-def compute_account_multiplier(
+def compute_account_multiplier_with_source(
     posts_df: pd.DataFrame,
     follower_count: int,
     global_baseline: float = 0.043,
-) -> float:
-    """Compute an empirically calibrated account multiplier relative to the 830 baseline reach.
+) -> Tuple[float, str]:
+    """Compute calibrated account multiplier AND report whether real `reach` was used.
 
-    Uses actual `reach` (or `plays`/`views` when present). When Graph API `reach` is 0 or
-    unavailable, estimates real reach from engagement and followers:
-      `max(likes * 85 + comments * 120 + 35, int(follower_count * 0.25))`
-
-    Clipped between 0.10 and 3.0. Defaults to 0.15 (~125 reach) for brand-new accounts
-    with 0 posts and 0 followers.
+    Returns `(multiplier, source)` where `source` is one of:
+      - `"actual_reach"` (uses real measured Meta Graph API `reach` — separate from `views`)
+      - `"engagement_estimate"` (fallback when `reach` is unavailable/0)
+      - `"default_baseline"` (0 posts and 0 followers)
     """
     followers = max(int(follower_count or 0), 0)
 
     if posts_df is None or posts_df.empty:
         if followers <= 0:
-            return NEW_ACCOUNT_MULTIPLIER
+            return NEW_ACCOUNT_MULTIPLIER, "default_baseline"
         est_reach = max(int(followers * 0.25), 35)
-        return float(np.clip(est_reach / GLOBAL_BASELINE_REACH, MULTIPLIER_MIN, MULTIPLIER_MAX))
+        return float(np.clip(est_reach / GLOBAL_BASELINE_REACH, MULTIPLIER_MIN, MULTIPLIER_MAX)), "engagement_estimate"
 
     reach_series = posts_df["reach"] if "reach" in posts_df.columns else pd.Series(0, index=posts_df.index)
-    plays_series = posts_df["plays"] if "plays" in posts_df.columns else pd.Series(0, index=posts_df.index)
-    views_series = posts_df["views"] if "views" in posts_df.columns else pd.Series(0, index=posts_df.index)
+    reach_avail_series = (
+        posts_df["reach_available"]
+        if "reach_available" in posts_df.columns
+        else pd.Series(False, index=posts_df.index)
+    )
     likes_series = posts_df["likes"] if "likes" in posts_df.columns else pd.Series(0, index=posts_df.index)
     comments_series = posts_df["comments"] if "comments" in posts_df.columns else pd.Series(0, index=posts_df.index)
 
     reach_col = pd.to_numeric(reach_series, errors="coerce").fillna(0)
-    plays_col = pd.to_numeric(plays_series, errors="coerce").fillna(0)
-    views_col = pd.to_numeric(views_series, errors="coerce").fillna(0)
+    reach_avail_col = reach_avail_series.astype(bool)
     likes_col = pd.to_numeric(likes_series, errors="coerce").fillna(0)
     comments_col = pd.to_numeric(comments_series, errors="coerce").fillna(0)
 
-    follower_floor = int(followers * 0.25)
-    effective_reaches: List[float] = []
-    for r, p, v, l, c in zip(reach_col, plays_col, views_col, likes_col, comments_col):
-        measured = max(float(r), float(p), float(v))
-        if measured > 0:
-            effective_reaches.append(measured)
-        else:
-            est = max(int(l) * 85 + int(c) * 120 + 35, follower_floor)
-            effective_reaches.append(float(est))
+    # Prefer strictly actual measured `reach` when available (>0). Never confuse `views` with `reach`.
+    real_reaches = [
+        float(r)
+        for r, avail in zip(reach_col, reach_avail_col)
+        if avail and float(r) > 0
+    ]
+    if real_reaches:
+        mean_real = float(np.mean(real_reaches))
+        raw_multiplier = mean_real / GLOBAL_BASELINE_REACH
+        return float(np.clip(raw_multiplier, MULTIPLIER_MIN, MULTIPLIER_MAX)), "actual_reach"
 
-    mean_effective_reach = float(np.mean(effective_reaches)) if effective_reaches else 35.0
+    # Legacy DataFrames without `reach_available` flag: still honor positive `reach`.
+    if "reach_available" not in posts_df.columns:
+        pos_reaches = [float(r) for r in reach_col if float(r) > 0]
+        if pos_reaches:
+            mean_real = float(np.mean(pos_reaches))
+            raw_multiplier = mean_real / GLOBAL_BASELINE_REACH
+            return float(np.clip(raw_multiplier, MULTIPLIER_MIN, MULTIPLIER_MAX)), "actual_reach"
+
+    follower_floor = int(followers * 0.25)
+    est_reaches = [
+        float(max(int(l) * 85 + int(c) * 120 + 35, follower_floor))
+        for l, c in zip(likes_col, comments_col)
+    ]
+    mean_effective_reach = float(np.mean(est_reaches)) if est_reaches else 35.0
     raw_multiplier = mean_effective_reach / GLOBAL_BASELINE_REACH
-    return float(np.clip(raw_multiplier, MULTIPLIER_MIN, MULTIPLIER_MAX))
+    return float(np.clip(raw_multiplier, MULTIPLIER_MIN, MULTIPLIER_MAX)), "engagement_estimate"
+
+
+def compute_account_multiplier(
+    posts_df: pd.DataFrame,
+    follower_count: int,
+    global_baseline: float = 0.043,
+) -> float:
+    """Compute an empirically calibrated account multiplier relative to the 830 baseline reach."""
+    multiplier, _source = compute_account_multiplier_with_source(
+        posts_df, follower_count, global_baseline=global_baseline
+    )
+    return multiplier
 
 
 def extract_caption_features(caption: str) -> Dict[str, Any]:

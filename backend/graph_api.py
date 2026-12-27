@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Tuple
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import pandas as pd
 import requests
@@ -21,6 +21,33 @@ DEFAULT_SCOPES = (
 )
 
 SIXTY_DAYS_SECONDS = 60 * 24 * 60 * 60
+
+
+def ensure_oauth_scopes(url: str, required_scopes: Tuple[str, ...] = DEFAULT_SCOPES) -> str:
+    """Guarantee that an OAuth login URL requests every required scope (notably `instagram_manage_insights`)."""
+    raw = str(url or "").strip()
+    if not raw:
+        return raw
+    try:
+        parsed = urlparse(raw)
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        found_scope = False
+        new_pairs: List[Tuple[str, str]] = []
+        for k, v in pairs:
+            if k == "scope":
+                found_scope = True
+                existing = [s.strip() for s in v.split(",") if s.strip()]
+                for req in required_scopes:
+                    if req not in existing:
+                        existing.append(req)
+                new_pairs.append((k, ",".join(existing)))
+            else:
+                new_pairs.append((k, v))
+        if not found_scope:
+            new_pairs.append(("scope", ",".join(required_scopes)))
+        return urlunparse(parsed._replace(query=urlencode(new_pairs, safe=",")))
+    except Exception:
+        return raw
 
 
 def get_oauth_login_url(app_id: str, redirect_uri: str, state: str = "instapulse_oauth") -> str:
@@ -117,60 +144,213 @@ def _normalize_media_type(raw_type: str, product_type: str = "") -> str:
     return mapping.get(str(raw_type).upper(), "image")
 
 
+def _log_granted_permissions(access_token: str, timeout: int = 10) -> Dict[str, List[str]]:
+    """Log granted vs. declined Meta permissions without exposing the token."""
+    summary: Dict[str, List[str]] = {"granted": [], "declined": []}
+    try:
+        resp = requests.get(
+            f"{GRAPH_BASE_URL}/me/permissions",
+            params={"access_token": access_token},
+            timeout=timeout,
+        )
+        data = resp.json() if resp.content else {}
+        if resp.status_code != 200:
+            err = data.get("error", {}) if isinstance(data, dict) else {}
+            print(
+                f"DEBUG /me/permissions failed status={resp.status_code} "
+                f"code={err.get('code')} message={err.get('message')}",
+                flush=True,
+            )
+            return summary
+        for row in data.get("data", []) or []:
+            perm = str(row.get("permission") or "")
+            status = str(row.get("status") or "")
+            if perm and status == "granted":
+                summary["granted"].append(perm)
+            elif perm and status in ("declined", "expired"):
+                summary["declined"].append(perm)
+        print(
+            f"DEBUG /me/permissions granted={summary['granted']} declined={summary['declined']}",
+            flush=True,
+        )
+    except requests.RequestException as exc:
+        print(f"DEBUG /me/permissions exception={type(exc).__name__}", flush=True)
+    return summary
+
+
+def _format_graph_error(resp_status: int, payload: Any) -> Tuple[str, Optional[int], bool]:
+    """Extract a redacted, human-readable error string and whether it indicates missing permission."""
+    err = payload.get("error", {}) if isinstance(payload, dict) else {}
+    code = err.get("code")
+    subcode = err.get("error_subcode")
+    etype = err.get("type", "")
+    msg = str(err.get("message") or "").strip()
+    trace = err.get("fbtrace_id", "")
+    is_perm = code in (10, 200, 210, 283) or "permission" in msg.lower() or "instagram_manage_insights" in msg.lower()
+    if is_perm and "instagram_manage_insights" not in msg.lower():
+        readable = f"Permission denied ({code}): {msg or 'Missing instagram_manage_insights permission'}"
+    else:
+        readable = msg or f"HTTP {resp_status}"
+    log_str = (
+        f"status={resp_status} code={code} subcode={subcode} type={etype} "
+        f"message={msg} fbtrace_id={trace}"
+    )
+    return (readable if not msg else readable), code, is_perm if is_perm else ("not authorized" in msg.lower())
+
+
 def _fetch_post_insights(
     post_id: str,
     access_token: str,
-    timeout: int = 10,
+    page_access_token: str = "",
+    timeout: int = 12,
 ) -> Dict[str, Any]:
-    """Fetch reach, views/plays, saved, shares, and total_interactions for a media object."""
+    """Fetch official v21/v22 reach, views, saved, shares, and total_interactions separately.
+
+    Never fabricates zero for unavailable metrics and never merges views into reach.
+    Logs safe, redacted API error details without exposing tokens.
+    """
     metrics: Dict[str, Any] = {
-        "reach": 0,
-        "views": 0,
-        "plays": 0,
-        "saved": 0,
-        "shares": 0,
-        "total_interactions": 0,
+        "reach": None,
+        "views": None,
+        "saved": None,
+        "shares": None,
+        "total_interactions": None,
+        "reach_available": False,
+        "views_available": False,
+        "saves_available": False,
+        "shares_available": False,
         "available": False,
-        "returned_metrics": set(),
+        "error": "",
+        "permission_error": False,
     }
 
-    def _parse(resp_json: Dict[str, Any]) -> None:
-        for metric in resp_json.get("data", []):
+    def _parse(resp_json: Dict[str, Any]) -> int:
+        parsed_count = 0
+        for metric in resp_json.get("data", []) or []:
             name = metric.get("name")
             values = metric.get("values", [])
-            val = int(values[0].get("value", 0) or 0) if values else 0
-            if name in ("reach", "views", "plays", "saved", "shares", "total_interactions"):
+            if not values:
+                continue
+            raw_val = values[0].get("value")
+            if raw_val is None:
+                continue
+            try:
+                val = int(raw_val)
+            except (ValueError, TypeError):
+                continue
+            if name in ("reach", "views", "saved", "shares", "total_interactions"):
                 metrics[name] = val
-                metrics["returned_metrics"].add(name)
-        if metrics["returned_metrics"]:
+                if name == "reach":
+                    metrics["reach_available"] = True
+                elif name == "views":
+                    metrics["views_available"] = True
+                elif name == "saved":
+                    metrics["saves_available"] = True
+                elif name == "shares":
+                    metrics["shares_available"] = True
+                parsed_count += 1
+        if parsed_count > 0:
             metrics["available"] = True
-        # Prefer actual reach; if Reel reach is 0/absent, use plays/views when available.
-        if metrics["reach"] <= 0:
-            alt_reach = max(metrics["views"], metrics["plays"])
-            if alt_reach > 0:
-                metrics["reach"] = alt_reach
+        return parsed_count
+
+    tokens_to_try = [t for t in [access_token, page_access_token] if t]
+    # De-duplicate while preserving order.
+    dedup_tokens: List[str] = []
+    for tok in tokens_to_try:
+        if tok not in dedup_tokens:
+            dedup_tokens.append(tok)
 
     metric_attempts = (
-        "reach,saved,shares,total_interactions,views",
-        "reach,saved,shares,total_interactions,plays",
+        "reach,views,saved,shares,total_interactions",
+        "reach,views,saved,shares",
         "reach,saved,shares,total_interactions",
-        "reach,saved,shares,views",
         "reach,saved,shares",
         "reach,saved",
     )
-    for metric_list in metric_attempts:
-        try:
-            ins_resp = requests.get(
-                f"{GRAPH_BASE_URL}/{post_id}/insights",
-                params={"metric": metric_list, "access_token": access_token},
-                timeout=timeout,
-            )
-            if ins_resp.status_code == 200:
-                _parse(ins_resp.json())
-                return metrics
-        except requests.RequestException:
-            return metrics
 
+    last_error = ""
+    saw_perm_error = False
+
+    for token_idx, tok in enumerate(dedup_tokens):
+        tok_label = "user_token" if token_idx == 0 else "page_token"
+        for metric_list in metric_attempts:
+            try:
+                ins_resp = requests.get(
+                    f"{GRAPH_BASE_URL}/{post_id}/insights",
+                    params={"metric": metric_list, "access_token": tok},
+                    timeout=timeout,
+                )
+                body = ins_resp.json() if ins_resp.content else {}
+                if ins_resp.status_code == 200:
+                    count = _parse(body)
+                    print(
+                        f"DEBUG insights OK post={post_id} token={tok_label} metrics={metric_list} "
+                        f"parsed={count} reach={metrics['reach']} views={metrics['views']} "
+                        f"saved={metrics['saved']} shares={metrics['shares']}",
+                        flush=True,
+                    )
+                    # If views wasn't in the successful batch, try fetching views individually (v21/v22 safe).
+                    if not metrics["views_available"]:
+                        try:
+                            vr = requests.get(
+                                f"{GRAPH_BASE_URL}/{post_id}/insights",
+                                params={"metric": "views", "access_token": tok},
+                                timeout=timeout,
+                            )
+                            if vr.status_code == 200:
+                                _parse(vr.json())
+                        except requests.RequestException:
+                            pass
+                    return metrics
+
+                err_msg, code, is_perm = _format_graph_error(ins_resp.status_code, body)
+                print(
+                    f"DEBUG insights FAIL post={post_id} token={tok_label} metrics={metric_list} "
+                    f"status={ins_resp.status_code} code={code} err={err_msg}",
+                    flush=True,
+                )
+                last_error = err_msg
+                if is_perm:
+                    saw_perm_error = True
+                    # Don't spam more metric combinations on the same unprivileged token; try next token if any.
+                    break
+            except requests.RequestException as exc:
+                last_error = f"Network error contacting Instagram Insights ({type(exc).__name__})"
+                print(
+                    f"DEBUG insights EXC post={post_id} token={tok_label} err={type(exc).__name__}",
+                    flush=True,
+                )
+                break
+
+        # Final per-metric probe on non-permission failures (e.g., if one metric isn't supported for this media type).
+        if not saw_perm_error and not metrics["available"]:
+            for single_metric in ("reach", "views", "saved", "shares"):
+                try:
+                    sr = requests.get(
+                        f"{GRAPH_BASE_URL}/{post_id}/insights",
+                        params={"metric": single_metric, "access_token": tok},
+                        timeout=timeout,
+                    )
+                    if sr.status_code == 200:
+                        _parse(sr.json())
+                    else:
+                        err_msg, code, is_perm = _format_graph_error(sr.status_code, sr.json() if sr.content else {})
+                        print(
+                            f"DEBUG insights single FAIL post={post_id} metric={single_metric} "
+                            f"status={sr.status_code} code={code} err={err_msg}",
+                            flush=True,
+                        )
+                        last_error = err_msg
+                        if is_perm:
+                            saw_perm_error = True
+                            break
+                except requests.RequestException:
+                    continue
+            if metrics["available"]:
+                return metrics
+
+    metrics["error"] = last_error or "Instagram Insights unavailable for this post."
+    metrics["permission_error"] = saw_perm_error
     return metrics
 
 
@@ -264,6 +444,9 @@ def fetch_live_instagram_data(
 
     found_page_names: List[str] = []
     ig_account: Dict[str, Any] | None = None
+    linked_page_token = ""
+
+    _log_granted_permissions(access_token)
 
     pages_list = pages_response.get("data", []) or []
     for page in pages_list:
@@ -273,6 +456,7 @@ def fetch_live_instagram_data(
         candidate = _extract_linked_ig(page)
         if candidate:
             ig_account = candidate
+            linked_page_token = str(page.get("access_token") or "")
             break
 
     # 2. If /me/accounts returned empty or had no linked IG account, check Business Portfolio owned pages.
@@ -302,6 +486,7 @@ def fetch_live_instagram_data(
                             candidate = _extract_linked_ig(page)
                             if candidate:
                                 ig_account = candidate
+                                linked_page_token = str(page.get("access_token") or "")
                                 break
                         if ig_account:
                             break
@@ -416,12 +601,15 @@ def fetch_live_instagram_data(
         likes = int(item.get("like_count", 0) or 0)
         comments = int(item.get("comments_count", 0) or 0)
 
-        insights = _fetch_post_insights(post_id, access_token)
-        reach = int(insights["reach"])
-        saves = int(insights["saved"])
-        shares = int(insights["shares"])
-        returned = insights.get("returned_metrics", set())
-        insights_available = bool(returned & {"reach", "views", "plays"})
+        insights = _fetch_post_insights(
+            post_id,
+            access_token,
+            page_access_token=linked_page_token,
+        )
+        reach_val = insights["reach"]
+        views_val = insights["views"]
+        saves_val = insights["saved"]
+        shares_val = insights["shares"]
         raw_media_type = str(item.get("media_type", "IMAGE") or "IMAGE")
         product_type = str(item.get("media_product_type", "") or "").upper()
 
@@ -435,13 +623,19 @@ def fetch_live_instagram_data(
                 "media_url": str(item.get("media_url", "") or ""),
                 "thumbnail_url": str(item.get("thumbnail_url", "") or ""),
                 "permalink": str(item.get("permalink", "") or ""),
-                "insights_available": insights_available,
+                "insights_available": bool(insights["available"]),
+                "reach_available": bool(insights["reach_available"]),
+                "views_available": bool(insights["views_available"]),
+                "saves_available": bool(insights["saves_available"]),
+                "shares_available": bool(insights["shares_available"]),
+                "insights_error": str(insights.get("error") or ""),
                 "timestamp": item.get("timestamp", ""),
                 "likes": likes,
                 "comments": comments,
-                "saves": saves,
-                "shares": shares,
-                "reach": reach,
+                "saves": saves_val,
+                "shares": shares_val,
+                "reach": reach_val,
+                "views": views_val,
             }
         )
 
