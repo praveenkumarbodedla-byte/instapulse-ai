@@ -30,12 +30,49 @@ async function handleResponse(res) {
   return data
 }
 
+async function fetchWithRetry(url, options = {}, { retries = 3, timeoutMs = 25000 } = {}) {
+  let lastErr = null
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal })
+      clearTimeout(timer)
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+        continue
+      }
+      return res
+    } catch (err) {
+      clearTimeout(timer)
+      lastErr = err
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+        continue
+      }
+    }
+  }
+  const friendly = new Error(
+    'Server is waking up — please wait a few seconds and try again.'
+  )
+  friendly.cause = lastErr
+  throw friendly
+}
+
+export async function warmUpBackend() {
+  try {
+    await fetch(`${API_BASE_URL}/api/health`, { method: 'GET', mode: 'cors' })
+  } catch {
+    // Silent wake-up ping
+  }
+}
+
 export async function fetchOAuthUrl(appId = '', redirectUri = '') {
   const params = new URLSearchParams()
   if (appId.trim()) params.set('app_id', appId.trim())
   if (redirectUri.trim()) params.set('redirect_uri', redirectUri.trim())
   const query = params.toString()
-  const res = await fetch(`${API_BASE_URL}/api/oauth/url${query ? `?${query}` : ''}`)
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/oauth/url${query ? `?${query}` : ''}`)
   return handleResponse(res)
 }
 
@@ -45,11 +82,15 @@ export async function completeOAuthCallback({ code, appId = '', appSecret = '', 
   if (appSecret.trim()) body.app_secret = appSecret.trim()
   if (redirectUri.trim()) body.redirect_uri = redirectUri.trim()
 
-  const res = await fetch(`${API_BASE_URL}/api/oauth/callback`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/oauth/callback`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    { retries: 2, timeoutMs: 45000 }
+  )
   return handleResponse(res)
 }
 
@@ -59,19 +100,27 @@ export async function refreshSession(igUserId = '', longLivedToken = '', tokenEx
   if (longLivedToken) body.long_lived_token = String(longLivedToken)
   if (tokenExpiresAt) body.token_expires_at = String(tokenExpiresAt)
 
-  const res = await fetch(`${API_BASE_URL}/api/session/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/session/refresh`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    { retries: 2, timeoutMs: 45000 }
+  )
   return handleResponse(res)
 }
 
 export async function simulateAndOptimize(payload) {
-  const res = await fetch(`${API_BASE_URL}/api/simulate-and-optimize`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/simulate-and-optimize`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    { retries: 1, timeoutMs: 55000 }
+  )
   return handleResponse(res)
 }

@@ -15,7 +15,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { fetchOAuthUrl } from '../api'
+import { fetchOAuthUrl, warmUpBackend } from '../api'
 import InstaPulseLogo from './InstaPulseLogo'
 
 const FORECAST_POINTS = [
@@ -71,6 +71,25 @@ export default function OnboardingModal({
 
   const popupRef = useRef(null)
   const pollRef = useRef(null)
+  const cachedOAuthUrlRef = useRef('')
+
+  // Silently wake up Render and prefetch the OAuth URL so Connect opens instantaneously
+  useEffect(() => {
+    let active = true
+    warmUpBackend()
+    fetchOAuthUrl()
+      .then((data) => {
+        if (!active) return
+        const url = data?.url || data?.oauth_url || ''
+        if (url) cachedOAuthUrlRef.current = url
+      })
+      .catch(() => {
+        // Retry cleanly on user click
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -237,8 +256,12 @@ export default function OnboardingModal({
     setOauthError('')
     setOauthLoading(true)
     try {
-      const data = await fetchOAuthUrl()
-      const targetUrl = data.url || data.oauth_url
+      let targetUrl = cachedOAuthUrlRef.current
+      if (!targetUrl) {
+        const data = await fetchOAuthUrl()
+        targetUrl = data.url || data.oauth_url || ''
+        if (targetUrl) cachedOAuthUrlRef.current = targetUrl
+      }
       if (!targetUrl) {
         setOauthError('Sign-in is temporarily unavailable.')
         return
