@@ -133,11 +133,17 @@ def compute_account_multiplier(
         est_reach = max(int(followers * 0.25), 35)
         return float(np.clip(est_reach / GLOBAL_BASELINE_REACH, MULTIPLIER_MIN, MULTIPLIER_MAX))
 
-    reach_col = pd.to_numeric(posts_df.get("reach", 0), errors="coerce").fillna(0)
-    plays_col = pd.to_numeric(posts_df.get("plays", 0), errors="coerce").fillna(0)
-    views_col = pd.to_numeric(posts_df.get("views", 0), errors="coerce").fillna(0)
-    likes_col = pd.to_numeric(posts_df.get("likes", 0), errors="coerce").fillna(0)
-    comments_col = pd.to_numeric(posts_df.get("comments", 0), errors="coerce").fillna(0)
+    reach_series = posts_df["reach"] if "reach" in posts_df.columns else pd.Series(0, index=posts_df.index)
+    plays_series = posts_df["plays"] if "plays" in posts_df.columns else pd.Series(0, index=posts_df.index)
+    views_series = posts_df["views"] if "views" in posts_df.columns else pd.Series(0, index=posts_df.index)
+    likes_series = posts_df["likes"] if "likes" in posts_df.columns else pd.Series(0, index=posts_df.index)
+    comments_series = posts_df["comments"] if "comments" in posts_df.columns else pd.Series(0, index=posts_df.index)
+
+    reach_col = pd.to_numeric(reach_series, errors="coerce").fillna(0)
+    plays_col = pd.to_numeric(plays_series, errors="coerce").fillna(0)
+    views_col = pd.to_numeric(views_series, errors="coerce").fillna(0)
+    likes_col = pd.to_numeric(likes_series, errors="coerce").fillna(0)
+    comments_col = pd.to_numeric(comments_series, errors="coerce").fillna(0)
 
     follower_floor = int(followers * 0.25)
     effective_reaches: List[float] = []
@@ -545,7 +551,8 @@ def evaluate_posting_time(
         if not hdf.empty:
             hdf["day"] = hdf["ts"].dt.day_name()
             hdf["hr"] = hdf["ts"].dt.hour.astype(int)
-            hdf["reach_num"] = pd.to_numeric(hdf.get("reach", 0), errors="coerce").fillna(0)
+            reach_series = hdf["reach"] if "reach" in hdf.columns else pd.Series(0, index=hdf.index)
+            hdf["reach_num"] = pd.to_numeric(reach_series, errors="coerce").fillna(0)
             max_r = float(hdf["reach_num"].max())
             if max_r > 0:
                 has_personal_heatmap = True

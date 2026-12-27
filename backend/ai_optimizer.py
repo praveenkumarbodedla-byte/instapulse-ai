@@ -93,10 +93,14 @@ def extract_personal_keywords(
             if "reach" in df.columns and pd.to_numeric(df["reach"], errors="coerce").fillna(0).sum() > 0:
                 score_col = pd.to_numeric(df["reach"], errors="coerce").fillna(0)
             else:
-                likes = pd.to_numeric(df.get("likes", 0), errors="coerce").fillna(0)
-                comments = pd.to_numeric(df.get("comments", 0), errors="coerce").fillna(0)
-                saves = pd.to_numeric(df.get("saves", 0), errors="coerce").fillna(0)
-                shares = pd.to_numeric(df.get("shares", 0), errors="coerce").fillna(0)
+                likes_s = df["likes"] if "likes" in df.columns else pd.Series(0, index=df.index)
+                comments_s = df["comments"] if "comments" in df.columns else pd.Series(0, index=df.index)
+                saves_s = df["saves"] if "saves" in df.columns else pd.Series(0, index=df.index)
+                shares_s = df["shares"] if "shares" in df.columns else pd.Series(0, index=df.index)
+                likes = pd.to_numeric(likes_s, errors="coerce").fillna(0)
+                comments = pd.to_numeric(comments_s, errors="coerce").fillna(0)
+                saves = pd.to_numeric(saves_s, errors="coerce").fillna(0)
+                shares = pd.to_numeric(shares_s, errors="coerce").fillna(0)
                 score_col = likes + comments + saves + shares
 
             threshold = float(score_col.quantile(0.65))

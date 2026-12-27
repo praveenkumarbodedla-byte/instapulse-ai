@@ -302,8 +302,9 @@ def load_user_posts(ig_user_id: str, db_path: Path = DB_PATH) -> pd.DataFrame:
     df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
     for col in ("likes", "comments", "saves", "shares", "reach"):
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).astype(int)
+    ins_series = df["insights_available"] if "insights_available" in df.columns else pd.Series(1, index=df.index)
     df["insights_available"] = (
-        pd.to_numeric(df.get("insights_available", 1), errors="coerce").fillna(1).astype(int).astype(bool)
+        pd.to_numeric(ins_series, errors="coerce").fillna(1).astype(int).astype(bool)
     )
     df["media_type"] = df["media_type"].astype(str).str.lower()
     df["media_product_type"] = df.get("media_product_type", "").fillna("").astype(str).str.upper()
