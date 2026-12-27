@@ -71,6 +71,7 @@ export default function CoPilotView({
   const [mediaError, setMediaError] = useState('')
 
   const [isRunning, setIsRunning] = useState(false)
+  const [wakeStatus, setWakeStatus] = useState('')
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const [appliedBestTime, setAppliedBestTime] = useState(false)
@@ -109,23 +110,27 @@ export default function CoPilotView({
       return
     }
     setError('')
+    setWakeStatus('')
     setCopied(false)
     setAppliedBestTime(false)
     setIsEditingCaption(false)
     setIsRunning(true)
     try {
-      const data = await simulateAndOptimize({
-        ig_user_id: profile.ig_user_id,
-        draft_caption: draftCaption,
-        media_type: mediaType,
-        day_of_week: dayOfWeek,
-        post_hour: postHour,
-        follower_count: Number(profile.follower_count || 0),
-        account_multiplier: Number(profile.account_multiplier ?? 0.15),
-        target_keywords: keywords,
-        media_frames: mediaAsset.frames,
-        optimize: true,
-      })
+      const data = await simulateAndOptimize(
+        {
+          ig_user_id: profile.ig_user_id,
+          draft_caption: draftCaption,
+          media_type: mediaType,
+          day_of_week: dayOfWeek,
+          post_hour: postHour,
+          follower_count: Number(profile.follower_count || 0),
+          account_multiplier: Number(profile.account_multiplier ?? 0.15),
+          target_keywords: keywords,
+          media_frames: mediaAsset.frames,
+          optimize: true,
+        },
+        { onStatus: (msg) => setWakeStatus(msg) }
+      )
       const nextCaption = data?.optimized_caption || data?.optimization?.caption || ''
       setResult({ ...data, originalDraft: draftCaption })
       setEditableCaption(nextCaption)
@@ -137,6 +142,7 @@ export default function CoPilotView({
         'Optimization failed. Please try again.'
       setError(msg)
     } finally {
+      setWakeStatus('')
       setIsRunning(false)
     }
   }
@@ -498,6 +504,13 @@ export default function CoPilotView({
               </>
             )}
           </button>
+
+          {wakeStatus && (
+            <p className="text-center text-[11px] text-[#D4FF00] flex items-center justify-center gap-1.5">
+              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+              <span>{wakeStatus}</span>
+            </p>
+          )}
 
           {!mediaAsset && (
             <p className="text-center text-[11px] text-[#9CA3AF]">

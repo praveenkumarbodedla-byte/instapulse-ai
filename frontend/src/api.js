@@ -30,7 +30,13 @@ async function handleResponse(res) {
   return data
 }
 
-async function fetchWithRetry(url, options = {}, { retries = 3, timeoutMs = 25000 } = {}) {
+export const WAKING_SERVER_MESSAGE = 'Waking up AI studio server, please wait ~30 seconds...'
+
+async function fetchWithRetry(
+  url,
+  options = {},
+  { retries = 2, timeoutMs = 25000, onStatus } = {}
+) {
   let lastErr = null
   for (let attempt = 0; attempt <= retries; attempt++) {
     const controller = new AbortController()
@@ -39,7 +45,8 @@ async function fetchWithRetry(url, options = {}, { retries = 3, timeoutMs = 2500
       const res = await fetch(url, { ...options, signal: controller.signal })
       clearTimeout(timer)
       if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) {
-        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+        if (typeof onStatus === 'function') onStatus(WAKING_SERVER_MESSAGE)
+        await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)))
         continue
       }
       return res
@@ -47,14 +54,13 @@ async function fetchWithRetry(url, options = {}, { retries = 3, timeoutMs = 2500
       clearTimeout(timer)
       lastErr = err
       if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+        if (typeof onStatus === 'function') onStatus(WAKING_SERVER_MESSAGE)
+        await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)))
         continue
       }
     }
   }
-  const friendly = new Error(
-    'Server is waking up — please wait a few seconds and try again.'
-  )
+  const friendly = new Error(WAKING_SERVER_MESSAGE)
   friendly.cause = lastErr
   throw friendly
 }
@@ -67,16 +73,23 @@ export async function warmUpBackend() {
   }
 }
 
-export async function fetchOAuthUrl(appId = '', redirectUri = '') {
+export async function fetchOAuthUrl(appId = '', redirectUri = '', { onStatus } = {}) {
   const params = new URLSearchParams()
   if (appId.trim()) params.set('app_id', appId.trim())
   if (redirectUri.trim()) params.set('redirect_uri', redirectUri.trim())
   const query = params.toString()
-  const res = await fetchWithRetry(`${API_BASE_URL}/api/oauth/url${query ? `?${query}` : ''}`)
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/oauth/url${query ? `?${query}` : ''}`,
+    {},
+    { retries: 2, timeoutMs: 25000, onStatus }
+  )
   return handleResponse(res)
 }
 
-export async function completeOAuthCallback({ code, appId = '', appSecret = '', redirectUri = '' }) {
+export async function completeOAuthCallback(
+  { code, appId = '', appSecret = '', redirectUri = '' },
+  { onStatus } = {}
+) {
   const body = { code }
   if (appId.trim()) body.app_id = appId.trim()
   if (appSecret.trim()) body.app_secret = appSecret.trim()
@@ -89,12 +102,17 @@ export async function completeOAuthCallback({ code, appId = '', appSecret = '', 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     },
-    { retries: 2, timeoutMs: 45000 }
+    { retries: 1, timeoutMs: 45000, onStatus }
   )
   return handleResponse(res)
 }
 
-export async function refreshSession(igUserId = '', longLivedToken = '', tokenExpiresAt = '') {
+export async function refreshSession(
+  igUserId = '',
+  longLivedToken = '',
+  tokenExpiresAt = '',
+  { onStatus } = {}
+) {
   const body = {}
   if (igUserId) body.ig_user_id = String(igUserId)
   if (longLivedToken) body.long_lived_token = String(longLivedToken)
@@ -107,12 +125,12 @@ export async function refreshSession(igUserId = '', longLivedToken = '', tokenEx
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     },
-    { retries: 2, timeoutMs: 45000 }
+    { retries: 1, timeoutMs: 45000, onStatus }
   )
   return handleResponse(res)
 }
 
-export async function simulateAndOptimize(payload) {
+export async function simulateAndOptimize(payload, { onStatus } = {}) {
   const res = await fetchWithRetry(
     `${API_BASE_URL}/api/simulate-and-optimize`,
     {
@@ -120,7 +138,7 @@ export async function simulateAndOptimize(payload) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     },
-    { retries: 1, timeoutMs: 55000 }
+    { retries: 1, timeoutMs: 55000, onStatus }
   )
   return handleResponse(res)
 }

@@ -54,6 +54,7 @@ export default function OnboardingModal({
 }) {
   const [oauthLoading, setOauthLoading] = useState(false)
   const [oauthError, setOauthError] = useState('')
+  const [wakeStatus, setWakeStatus] = useState('')
   const [selectedHour, setSelectedHour] = useState(20)
   const [captionIdx, setCaptionIdx] = useState(0)
   const [isEditingCaption, setIsEditingCaption] = useState(false)
@@ -254,14 +255,18 @@ export default function OnboardingModal({
 
   const handleConnect = async () => {
     setOauthError('')
+    setWakeStatus('')
     setOauthLoading(true)
     try {
       let targetUrl = cachedOAuthUrlRef.current
       if (!targetUrl) {
-        const data = await fetchOAuthUrl()
+        const data = await fetchOAuthUrl('', '', {
+          onStatus: (msg) => setWakeStatus(msg),
+        })
         targetUrl = data.url || data.oauth_url || ''
         if (targetUrl) cachedOAuthUrlRef.current = targetUrl
       }
+      setWakeStatus('')
       if (!targetUrl) {
         setOauthError('Sign-in is temporarily unavailable.')
         return
@@ -293,8 +298,9 @@ export default function OnboardingModal({
           onCancelOAuthWait()
         }
       }, 500)
-    } catch {
-      setOauthError('Unable to reach sign-in service.')
+    } catch (err) {
+      setWakeStatus('')
+      setOauthError(err?.message || 'Waking up AI studio server, please wait ~30 seconds...')
     } finally {
       setOauthLoading(false)
     }
@@ -424,6 +430,13 @@ export default function OnboardingModal({
               >
                 Cancel
               </button>
+            </div>
+          )}
+
+          {wakeStatus && !displayError && (
+            <div className="mb-4 max-w-xs rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs text-[#F5F5F5] flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 text-[#C9FF1E] animate-spin shrink-0" />
+              <span>{wakeStatus}</span>
             </div>
           )}
 
