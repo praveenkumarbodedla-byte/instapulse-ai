@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 try:
@@ -133,16 +133,11 @@ def compute_account_multiplier(
         est_reach = max(int(followers * 0.25), 35)
         return float(np.clip(est_reach / GLOBAL_BASELINE_REACH, MULTIPLIER_MIN, MULTIPLIER_MAX))
 
-    def _col_num(col_name: str) -> pd.Series:
-        if col_name in posts_df.columns:
-            return pd.to_numeric(posts_df[col_name], errors="coerce").fillna(0)
-        return pd.Series(0.0, index=posts_df.index)
-
-    reach_col = _col_num("reach")
-    plays_col = _col_num("plays")
-    views_col = _col_num("views")
-    likes_col = _col_num("likes")
-    comments_col = _col_num("comments")
+    reach_col = pd.to_numeric(posts_df.get("reach", 0), errors="coerce").fillna(0)
+    plays_col = pd.to_numeric(posts_df.get("plays", 0), errors="coerce").fillna(0)
+    views_col = pd.to_numeric(posts_df.get("views", 0), errors="coerce").fillna(0)
+    likes_col = pd.to_numeric(posts_df.get("likes", 0), errors="coerce").fillna(0)
+    comments_col = pd.to_numeric(posts_df.get("comments", 0), errors="coerce").fillna(0)
 
     follower_floor = int(followers * 0.25)
     effective_reaches: List[float] = []
@@ -420,6 +415,216 @@ def apply_optimization_calibration(
     updated["engagement_rate"] = opt_eng_rate
     updated["virality_score"] = after_score
     return updated
+
+
+WEEKDAY_NAMES = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+]
+
+# Typical Instagram creator scroll-intensity prior by hour (0-23 IST).
+_HOURLY_PRIOR = {
+    0: 0.42, 1: 0.28, 2: 0.20, 3: 0.18, 4: 0.20, 5: 0.28,
+    6: 0.42, 7: 0.56, 8: 0.66, 9: 0.62, 10: 0.54, 11: 0.58,
+    12: 0.72, 13: 0.76, 14: 0.64, 15: 0.58, 16: 0.62, 17: 0.72,
+    18: 0.84, 19: 0.94, 20: 1.00, 21: 0.96, 22: 0.82, 23: 0.58,
+}
+
+_DAY_PRIOR = {
+    "Monday": 0.90,
+    "Tuesday": 1.00,
+    "Wednesday": 0.98,
+    "Thursday": 0.96,
+    "Friday": 0.94,
+    "Saturday": 0.95,
+    "Sunday": 0.97,
+}
+
+_FIXED_HOLIDAYS = {
+    (1, 1): "New Year's Day — high leisure scrolling all day",
+    (1, 14): "Makar Sankranti / Pongal festive season in India — strong family & festive Reel discovery",
+    (1, 15): "Pongal / Uttarayan festive window — elevated festive engagement",
+    (1, 26): "Republic Day (India) — holiday daytime & evening scroll surge",
+    (2, 14): "Valentine's Day — peak evening lifestyle & storytelling engagement",
+    (3, 8): "International Women's Day — strong community share activity",
+    (5, 1): "Labour Day / May Day — long-weekend style daytime scrolling",
+    (8, 15): "Independence Day (India) — high patriotic & festive reach potential",
+    (10, 2): "Gandhi Jayanti (India) — national holiday scroll patterns",
+    (12, 24): "Christmas Eve — peak festive & evening reel viewing",
+    (12, 25): "Christmas Day — relaxed holiday scrolling from late morning through night",
+    (12, 31): "New Year's Eve — peak year-in-review & recap Reel activity",
+}
+
+
+def format_slot_label(day_of_week: str, post_hour: int) -> str:
+    h = int(post_hour) % 24
+    period = "PM" if h >= 12 else "AM"
+    h12 = h - 12 if h > 12 else (12 if h == 0 else h)
+    return f"{day_of_week} at {h12}:00 {period} IST"
+
+
+def get_upcoming_date_ist(day_of_week: str, override_date: Optional[str] = None) -> str:
+    """Return the upcoming calendar date (YYYY-MM-DD) in IST for the selected weekday."""
+    if override_date and str(override_date).strip():
+        try:
+            dt = datetime.fromisoformat(str(override_date).strip().replace("Z", "+00:00"))
+            return dt.strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+
+    now_ist = datetime.now(IST_TZ)
+    target_idx = WEEKDAY_NAMES.index(day_of_week) if day_of_week in WEEKDAY_NAMES else now_ist.weekday()
+    days_ahead = (target_idx - now_ist.weekday()) % 7
+    target_dt = now_ist + timedelta(days=days_ahead)
+    return target_dt.strftime("%Y-%m-%d")
+
+
+def get_calendar_holiday_hint(date_str: str, day_of_week: str) -> str:
+    """Provide grounded weekend, holiday, and seasonal scroll-behavior context."""
+    try:
+        dt = datetime.strptime(date_str, "%Y-%m-%d")
+        key = (dt.month, dt.day)
+        if key in _FIXED_HOLIDAYS:
+            return f"{date_str} ({day_of_week}): {_FIXED_HOLIDAYS[key]}."
+        if dt.month in (10, 11):
+            return (
+                f"{date_str} ({day_of_week}): Festive season window (Navratri/Diwali period) — "
+                "audiences browse Reels more actively in the evening and save inspiration posts."
+            )
+        if dt.month == 3:
+            return (
+                f"{date_str} ({day_of_week}): Spring / Holi season — vibrant visual hooks and "
+                "short-form lifestyle content see stronger share velocity."
+            )
+    except ValueError:
+        pass
+
+    if day_of_week in ("Saturday", "Sunday"):
+        return (
+            f"{date_str} ({day_of_week}): Weekend schedule — audiences start scrolling later in the "
+            "morning (10 AM–1 PM IST) and stay active longer in the evening (7 PM–10 PM IST)."
+        )
+    return (
+        f"{date_str} ({day_of_week}): Standard workday — highest attention hits during commute/lunch "
+        "(12–2 PM IST) and post-work wind-down (7–10 PM IST)."
+    )
+
+
+def evaluate_posting_time(
+    day_of_week: str,
+    post_hour: int,
+    media_type: str = "reel",
+    follower_count: int = 0,
+    account_multiplier: float = NEW_ACCOUNT_MULTIPLIER,
+    posts_df: Optional[pd.DataFrame] = None,
+    model: Any = None,
+    model_features: Optional[List[str]] = None,
+    override_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Audit (day_of_week, post_hour) against the user's heatmap + XGBoost 7×24 time grid."""
+    if model is None or model_features is None:
+        loaded_model, loaded_features, _ = load_ml_artifacts()
+        model = model if model is not None else loaded_model
+        model_features = model_features if model_features is not None else loaded_features
+
+    safe_day = day_of_week if day_of_week in WEEKDAY_NAMES else "Tuesday"
+    safe_hour = int(np.clip(int(post_hour), 0, 23))
+
+    # 1. Build personal Audience Activity Heatmap score lookup (if synced posts exist).
+    heatmap_scores: Dict[Tuple[str, int], float] = {}
+    has_personal_heatmap = False
+    if posts_df is not None and not posts_df.empty and "timestamp" in posts_df.columns:
+        hdf = posts_df.copy()
+        hdf["ts"] = to_ist_series(hdf["timestamp"])
+        hdf = hdf.dropna(subset=["ts"])
+        if not hdf.empty:
+            hdf["day"] = hdf["ts"].dt.day_name()
+            hdf["hr"] = hdf["ts"].dt.hour.astype(int)
+            hdf["reach_num"] = pd.to_numeric(hdf.get("reach", 0), errors="coerce").fillna(0)
+            max_r = float(hdf["reach_num"].max())
+            if max_r > 0:
+                has_personal_heatmap = True
+                grp = hdf.groupby(["day", "hr"])["reach_num"].mean()
+                for (d, h), val in grp.items():
+                    heatmap_scores[(str(d), int(h))] = float(val / max_r)
+
+    # 2. Batch-score all 7 days × 24 hours through XGBoost (fast single DataFrame predict).
+    slot_keys: List[Tuple[str, int]] = []
+    batch_rows: List[Dict[str, float]] = []
+    safe_followers = max(int(follower_count or 0), 1)
+    for d in WEEKDAY_NAMES:
+        for h in range(24):
+            slot_keys.append((d, h))
+            batch_rows.append(
+                _build_feature_row(
+                    caption="Save this Reel for later #creator #instagram",
+                    media_type=media_type,
+                    day_of_week=d,
+                    post_hour=h,
+                    follower_count=safe_followers,
+                    model_features=model_features,
+                )
+            )
+
+    xgb_scores: Dict[Tuple[str, int], float] = {}
+    try:
+        preds = np.asarray(model.predict(pd.DataFrame(batch_rows, columns=model_features)), dtype=float)
+        pmin, pmax = float(preds.min()), float(preds.max())
+        prange = pmax - pmin
+        for key, pred in zip(slot_keys, preds):
+            xgb_scores[key] = float((pred - pmin) / prange) if prange > 1e-6 else 0.5
+    except Exception:
+        for key in slot_keys:
+            xgb_scores[key] = 0.5
+
+    # 3. Combine XGBoost signal + personal heatmap (when available) + creator scroll curve.
+    combined_scores: Dict[Tuple[str, int], float] = {}
+    for d, h in slot_keys:
+        prior = _HOURLY_PRIOR.get(h, 0.5) * _DAY_PRIOR.get(d, 0.95)
+        model_s = xgb_scores.get((d, h), 0.5)
+        if has_personal_heatmap and (d, h) in heatmap_scores:
+            combined_scores[(d, h)] = 0.45 * heatmap_scores[(d, h)] + 0.30 * prior + 0.25 * model_s
+        else:
+            combined_scores[(d, h)] = 0.72 * prior + 0.28 * model_s
+
+    best_day, best_hour = max(combined_scores, key=lambda k: combined_scores[k])
+    best_score = combined_scores[(best_day, best_hour)]
+    selected_score = combined_scores.get((safe_day, safe_hour), 0.5)
+
+    # Optimal if within 8% of the top slot.
+    score_ratio = selected_score / max(best_score, 1e-6)
+    is_optimal = score_ratio >= 0.92
+    if is_optimal:
+        timing_boost_pct = 0.0
+        rec_day, rec_hour = safe_day, safe_hour
+    else:
+        raw_boost = ((best_score - selected_score) / max(selected_score, 0.15)) * 42.0
+        timing_boost_pct = round(float(np.clip(raw_boost, 8.0, 48.0)), 1)
+        rec_day, rec_hour = best_day, best_hour
+
+    cal_date = get_upcoming_date_ist(safe_day, override_date=override_date)
+    holiday_hint = get_calendar_holiday_hint(cal_date, safe_day)
+
+    return {
+        "is_optimal_time": bool(is_optimal),
+        "selected_day": safe_day,
+        "selected_hour": safe_hour,
+        "selected_slot_label": format_slot_label(safe_day, safe_hour),
+        "best_day": rec_day,
+        "best_hour": rec_hour,
+        "best_slot_label": format_slot_label(rec_day, rec_hour),
+        "recommended_slot": format_slot_label(rec_day, rec_hour),
+        "timing_verdict": "Optimal Window" if is_optimal else "Suboptimal Window",
+        "timing_reach_boost_pct": timing_boost_pct,
+        "calendar_date": cal_date,
+        "holiday_hint": holiday_hint,
+        "source": "personal_heatmap+model" if has_personal_heatmap else "model+creator_benchmarks",
+    }
 
 
 def _prettify_feature_name(name: str) -> str:

@@ -33,6 +33,7 @@ from ml_engine import (
     apply_optimization_calibration,
     compute_account_multiplier,
     compute_shap_importances,
+    evaluate_posting_time,
     get_feature_importances,
     load_ml_artifacts,
     predict_post_performance,
@@ -99,6 +100,9 @@ class SimulateAndOptimizeRequest(BaseModel):
     account_multiplier: Optional[float] = Field(None, ge=0.10, le=3.0)
     target_keywords: Optional[List[str]] = None
     top_keywords: Optional[List[str]] = None
+    media_frames: Optional[List[str]] = Field(None, description="Compressed base64 JPEG keyframes")
+    image_base64: Optional[str] = Field(None, description="Single base64 image alias")
+    date: Optional[str] = Field(None, description="Optional YYYY-MM-DD posting date (IST)")
     gemini_api_key: str = ""
     optimize: bool = True
 
@@ -576,6 +580,7 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
     follower_count = payload.follower_count
     account_multiplier = payload.account_multiplier
     keywords = list(payload.target_keywords or payload.top_keywords or [])
+    posts_df = pd.DataFrame()
 
     if payload.ig_user_id:
         user_rec = get_user_session(payload.ig_user_id)
@@ -584,18 +589,48 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
                 follower_count = int(user_rec["follower_count"] or 0)
             if account_multiplier is None:
                 account_multiplier = float(user_rec["account_multiplier"] or 1.0)
+        posts_df = load_user_posts(payload.ig_user_id)
         if not keywords:
-            posts_df = load_user_posts(payload.ig_user_id)
             keywords = extract_personal_keywords(posts_df, tfidf, top_n=8)
+
+    # Collect required visual keyframes (supports either `media_frames` or `image_base64`).
+    frames: List[str] = []
+    if payload.media_frames:
+        frames.extend([str(f) for f in payload.media_frames if str(f or "").strip()])
+    if payload.image_base64 and str(payload.image_base64).strip():
+        frames.append(str(payload.image_base64).strip())
+    frames = frames[:2]
+
+    if payload.optimize and not frames:
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a video or image so AI can analyze the visual scene.",
+        )
 
     # Use actual follower count (0 allowed!) and calibrated account multiplier (0.10–3.0).
     follower_count = max(int(follower_count or 0), 0)
     if account_multiplier is None:
-        account_multiplier = NEW_ACCOUNT_MULTIPLIER if follower_count == 0 else compute_account_multiplier(pd.DataFrame(), follower_count)
+        account_multiplier = (
+            NEW_ACCOUNT_MULTIPLIER
+            if follower_count == 0
+            else compute_account_multiplier(posts_df, follower_count)
+        )
     else:
         account_multiplier = float(account_multiplier)
     if not keywords:
         keywords = extract_personal_keywords(pd.DataFrame(), tfidf, top_n=8)
+
+    timing_audit = evaluate_posting_time(
+        day_of_week=resolved_day,
+        post_hour=resolved_hour,
+        media_type=payload.media_type,
+        follower_count=follower_count,
+        account_multiplier=account_multiplier,
+        posts_df=posts_df,
+        model=model,
+        model_features=model_features,
+        override_date=payload.date,
+    )
 
     before = predict_post_performance(
         caption=resolved_caption,
@@ -637,6 +672,9 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
             gemini_api_key=resolved_gemini_key,
             day_of_week=resolved_day,
             post_hour=resolved_hour,
+            media_frames=frames,
+            calendar_date=timing_audit["calendar_date"],
+            timing_audit=timing_audit,
         )
     except Exception as exc:
         print(f"DEBUG /api/simulate-and-optimize error: {exc}", flush=True)
@@ -717,6 +755,13 @@ def simulate_and_optimize(payload: SimulateAndOptimizeRequest) -> Dict[str, Any]
         "after": after,
         "optimization": opt,
         "optimized_caption": opt["caption"],
+        "visual_scene_summary": opt.get("visual_scene_summary", ""),
+        "timing_verdict": opt.get("timing_verdict", timing_audit["timing_verdict"]),
+        "recommended_slot": opt.get("recommended_slot", timing_audit["recommended_slot"]),
+        "holiday_and_context_note": opt.get(
+            "holiday_and_context_note", timing_audit["holiday_hint"]
+        ),
+        "timing_audit": timing_audit,
         "original_reach": before["reach"],
         "optimized_reach": after["reach"],
         "lift_percentage": reach_pct,
