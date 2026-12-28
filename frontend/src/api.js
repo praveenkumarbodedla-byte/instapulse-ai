@@ -31,6 +31,68 @@ async function handleResponse(res) {
 }
 
 export const WAKING_SERVER_MESSAGE = 'Waking up AI studio server, please wait ~30 seconds...'
+const CACHE_PREFIX = 'instapulse_session_cache_v1_'
+export const CLIENT_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes auto-refresh window
+
+/**
+ * Store ONLY non-sensitive display data per Instagram account ID.
+ * Never stores access tokens inside the UI cache blob.
+ */
+export function writeCachedSession(data) {
+  const igUserId = data?.profile?.ig_user_id
+  if (!igUserId) return
+  try {
+    const safePayload = {
+      ig_user_id: String(igUserId),
+      cached_at: Date.now(),
+      profile: data.profile,
+      keywords: Array.isArray(data.keywords) ? data.keywords : [],
+      analytics: data.analytics,
+      model_info: data.model_info || null,
+    }
+    localStorage.setItem(`${CACHE_PREFIX}${igUserId}`, JSON.stringify(safePayload))
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function readCachedSession(igUserId) {
+  if (!igUserId) return null
+  try {
+    const raw = localStorage.getItem(`${CACHE_PREFIX}${igUserId}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || String(parsed.ig_user_id) !== String(igUserId)) return null
+    if (!parsed.profile || !parsed.analytics) return null
+    if (String(parsed.profile.ig_user_id) !== String(igUserId)) return null
+    return {
+      profile: parsed.profile,
+      keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+      analytics: parsed.analytics,
+      model_info: parsed.model_info || null,
+      cached_at: Number(parsed.cached_at || 0),
+    }
+  } catch {
+    return null
+  }
+}
+
+export function clearCachedSession(igUserId) {
+  try {
+    if (igUserId) {
+      localStorage.removeItem(`${CACHE_PREFIX}${igUserId}`)
+    }
+    // Remove any orphaned account cache entries
+    const toRemove = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(CACHE_PREFIX)) toRemove.push(k)
+    }
+    toRemove.forEach((k) => localStorage.removeItem(k))
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 async function fetchWithRetry(
   url,
@@ -111,9 +173,9 @@ export async function refreshSession(
   igUserId = '',
   longLivedToken = '',
   tokenExpiresAt = '',
-  { onStatus } = {}
+  { onStatus, forceRefresh = false } = {}
 ) {
-  const body = {}
+  const body = { force_refresh: Boolean(forceRefresh) }
   if (igUserId) body.ig_user_id = String(igUserId)
   if (longLivedToken) body.long_lived_token = String(longLivedToken)
   if (tokenExpiresAt) body.token_expires_at = String(tokenExpiresAt)

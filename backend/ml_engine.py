@@ -87,28 +87,53 @@ MULTIPLIER_MAX = 3.0
 NEW_ACCOUNT_MULTIPLIER = 0.15
 MODEL_FLAT_RAW_REF = 0.047628
 
+import hashlib
+import threading
+
 _CACHED_ARTIFACTS: Optional[Tuple[Any, List[str], Any]] = None
 _CACHED_EXPLAINER: Optional[Any] = None
+_ARTIFACTS_LOCK = threading.Lock()
+_SHAP_CACHE_LOCK = threading.Lock()
+_SHAP_RESULT_CACHE: Dict[str, Tuple[pd.DataFrame, pd.DataFrame, str]] = {}
+_GAIN_CACHE: Dict[Tuple[int, bool], pd.DataFrame] = {}
+_SHAP_CACHE_MAX = 24
 
 
 def load_ml_artifacts() -> Tuple[Any, List[str], Any]:
-    """Load the serialized XGBoost model, expected feature list, and TF-IDF vectorizer."""
+    """Load the serialized XGBoost model, expected feature list, and TF-IDF vectorizer (cached)."""
     global _CACHED_ARTIFACTS
     if _CACHED_ARTIFACTS is None:
-        model = joblib.load(MODEL_PATH)
-        model_features = list(joblib.load(FEATURES_PATH))
-        tfidf = joblib.load(TFIDF_PATH)
-        _CACHED_ARTIFACTS = (model, model_features, tfidf)
+        with _ARTIFACTS_LOCK:
+            if _CACHED_ARTIFACTS is None:
+                model = joblib.load(MODEL_PATH)
+                model_features = list(joblib.load(FEATURES_PATH))
+                tfidf = joblib.load(TFIDF_PATH)
+                _CACHED_ARTIFACTS = (model, model_features, tfidf)
     return _CACHED_ARTIFACTS
 
 
 def _get_shap_explainer(model: Any) -> Any:
     global _CACHED_EXPLAINER
     if _CACHED_EXPLAINER is None:
-        import shap
+        with _ARTIFACTS_LOCK:
+            if _CACHED_EXPLAINER is None:
+                import shap
 
-        _CACHED_EXPLAINER = shap.TreeExplainer(model)
+                _CACHED_EXPLAINER = shap.TreeExplainer(model)
     return _CACHED_EXPLAINER
+
+
+def warm_ml_caches_async() -> None:
+    """Warm SHAP TreeExplainer in a background daemon thread so Render binds $PORT immediately."""
+    def _warm() -> None:
+        try:
+            model, _features, _tfidf = load_ml_artifacts()
+            _get_shap_explainer(model)
+            get_feature_importances(model=model, model_features=_features, top_n=10, actionable_only=True)
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, daemon=True).start()
 
 
 def compute_account_multiplier_with_source(
@@ -675,25 +700,39 @@ def _prettify_feature_name(name: str) -> str:
     return name.replace("_", " ").title()
 
 
-def compute_shap_importances(
+def _shap_cache_key(posts_df: Optional[pd.DataFrame], follower_count: int, top_n: int) -> str:
+    h = hashlib.sha1()
+    h.update(f"f={max(int(follower_count), 1)}|n={int(top_n)}".encode("utf-8"))
+    if posts_df is not None and not posts_df.empty:
+        sample = posts_df.head(60)
+        for _, r in sample.iterrows():
+            pid = str(r.get("post_id", ""))
+            mt = str(r.get("media_type", ""))
+            ts = str(r.get("timestamp", ""))
+            cap_len = len(str(r.get("caption", "") or ""))
+            h.update(f"|{pid}:{mt}:{ts}:{cap_len}".encode("utf-8"))
+    return h.hexdigest()
+
+
+def compute_shap_importances_both(
     posts_df: Optional[pd.DataFrame] = None,
     follower_count: int = 1000,
     model: Any = None,
     model_features: Optional[List[str]] = None,
     top_n: int = 10,
-    actionable_only: bool = True,
-) -> Tuple[pd.DataFrame, str]:
-    """Compute real SHAP mean |SHAP value| feature importances using `shap.TreeExplainer`.
-
-    Returns `(df, method_name)` where `method_name` is `"shap.TreeExplainer"`
-    (or `"xgboost-gain-fallback"` if SHAP cannot inspect the serialized model).
-    """
+) -> Tuple[pd.DataFrame, pd.DataFrame, str]:
+    """Compute BOTH actionable and raw SHAP DataFrames in a single cached TreeExplainer pass."""
     if model is None or model_features is None:
         loaded_model, loaded_features, _ = load_ml_artifacts()
         model = model if model is not None else loaded_model
         model_features = model_features if model_features is not None else loaded_features
 
-    # Build a representative matrix from the creator's real synced posts (up to 60 rows).
+    cache_key = _shap_cache_key(posts_df, follower_count, top_n)
+    with _SHAP_CACHE_LOCK:
+        cached = _SHAP_RESULT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached[0].copy(), cached[1].copy(), cached[2]
+
     rows: List[Dict[str, float]] = []
     if posts_df is not None and not posts_df.empty:
         sample_df = posts_df.head(60).copy()
@@ -734,32 +773,50 @@ def compute_shap_importances(
         arr = np.asarray(shap_vals, dtype=float)
         if arr.ndim == 3:
             arr = arr[0]
-        mean_abs_shap = np.mean(np.abs(arr), axis=0)
-        # If every actionable SHAP value collapses to 0, keep exact SHAP values and flag it clearly.
-        importances = mean_abs_shap
+        importances = np.mean(np.abs(arr), axis=0)
     except Exception:
         method = "xgboost-gain-fallback"
         importances = np.asarray(model.feature_importances_, dtype=float)
 
-    df = pd.DataFrame(
-        {
-            "feature": model_features,
-            "importance": importances,
-        }
+    base_df = pd.DataFrame({"feature": model_features, "importance": importances})
+    mask = ~(
+        base_df["feature"].str.startswith("post_datetime_")
+        | base_df["feature"].str.startswith("post_date_")
+        | base_df["feature"].str.startswith("performance_bucket_label_")
     )
+    act_df = base_df[mask].sort_values("importance", ascending=False).head(top_n).copy()
+    act_df["display_name"] = act_df["feature"].map(_prettify_feature_name)
+    act_df = act_df.reset_index(drop=True)
 
-    if actionable_only:
-        mask = ~(
-            df["feature"].str.startswith("post_datetime_")
-            | df["feature"].str.startswith("post_date_")
-            | df["feature"].str.startswith("performance_bucket_label_")
-        )
-        df = df[mask]
+    raw_df = base_df.sort_values("importance", ascending=False).head(top_n).copy()
+    raw_df["display_name"] = raw_df["feature"].map(_prettify_feature_name)
+    raw_df = raw_df.reset_index(drop=True)
 
-    df = df.sort_values("importance", ascending=False).head(top_n).copy()
-    df["display_name"] = df["feature"].map(_prettify_feature_name)
-    df = df.reset_index(drop=True)
-    return df, method
+    with _SHAP_CACHE_LOCK:
+        if len(_SHAP_RESULT_CACHE) >= _SHAP_CACHE_MAX:
+            _SHAP_RESULT_CACHE.pop(next(iter(_SHAP_RESULT_CACHE)))
+        _SHAP_RESULT_CACHE[cache_key] = (act_df, raw_df, method)
+
+    return act_df.copy(), raw_df.copy(), method
+
+
+def compute_shap_importances(
+    posts_df: Optional[pd.DataFrame] = None,
+    follower_count: int = 1000,
+    model: Any = None,
+    model_features: Optional[List[str]] = None,
+    top_n: int = 10,
+    actionable_only: bool = True,
+) -> Tuple[pd.DataFrame, str]:
+    """Compute real SHAP mean |SHAP value| feature importances using `shap.TreeExplainer`."""
+    act_df, raw_df, method = compute_shap_importances_both(
+        posts_df=posts_df,
+        follower_count=follower_count,
+        model=model,
+        model_features=model_features,
+        top_n=top_n,
+    )
+    return (act_df if actionable_only else raw_df), method
 
 
 def get_feature_importances(
@@ -768,7 +825,12 @@ def get_feature_importances(
     top_n: int = 12,
     actionable_only: bool = True,
 ) -> pd.DataFrame:
-    """Return top XGBoost gain feature importances as a tidy DataFrame."""
+    """Return cached top XGBoost gain feature importances as a tidy DataFrame."""
+    cache_key = (int(top_n), bool(actionable_only))
+    with _SHAP_CACHE_LOCK:
+        if cache_key in _GAIN_CACHE:
+            return _GAIN_CACHE[cache_key].copy()
+
     if model is None or model_features is None:
         loaded_model, loaded_features, _ = load_ml_artifacts()
         model = model if model is not None else loaded_model
@@ -786,4 +848,7 @@ def get_feature_importances(
 
     df = df.sort_values("importance", ascending=False).head(top_n).copy()
     df["display_name"] = df["feature"].map(_prettify_feature_name)
-    return df.reset_index(drop=True)
+    df = df.reset_index(drop=True)
+    with _SHAP_CACHE_LOCK:
+        _GAIN_CACHE[cache_key] = df
+    return df.copy()

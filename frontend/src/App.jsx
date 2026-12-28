@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, RefreshCw } from 'lucide-react'
-import { completeOAuthCallback, refreshSession } from './api'
+import {
+  CLIENT_CACHE_TTL_MS,
+  clearCachedSession,
+  completeOAuthCallback,
+  readCachedSession,
+  refreshSession,
+  writeCachedSession,
+} from './api'
 import OnboardingModal from './components/OnboardingModal'
 import SidebarRail from './components/SidebarRail'
 import OverviewHeader from './components/OverviewHeader'
@@ -14,7 +21,8 @@ const STORAGE_USER_ID_KEY = 'instapulse_ig_user_id'
 const STORAGE_TOKEN_KEY = 'instapulse_long_lived_token'
 const STORAGE_TOKEN_EXP_KEY = 'instapulse_token_expires_at'
 
-function clearStoredSession() {
+function clearStoredSession(igUserId = '') {
+  clearCachedSession(igUserId)
   localStorage.removeItem(STORAGE_USER_ID_KEY)
   localStorage.removeItem(STORAGE_TOKEN_KEY)
   localStorage.removeItem(STORAGE_TOKEN_EXP_KEY)
@@ -61,6 +69,7 @@ export default function App() {
     if (switchToOverview) setActiveView('overview')
     if (nextId) {
       localStorage.setItem(STORAGE_USER_ID_KEY, String(nextId))
+      writeCachedSession(data)
     }
     if (data?.long_lived_token) {
       localStorage.setItem(STORAGE_TOKEN_KEY, String(data.long_lived_token))
@@ -99,7 +108,7 @@ export default function App() {
     igUserId,
     longLivedToken = '',
     tokenExpiresAt = '',
-    { isAutoLoad = false, showOverlay = false } = {}
+    { isAutoLoad = false, showOverlay = false, forceRefresh = false } = {}
   ) => {
     if (!igUserId && !longLivedToken) return
     setIsRefreshing(true)
@@ -108,14 +117,14 @@ export default function App() {
     }
     if (!isAutoLoad) setError('')
 
-    refreshSession(igUserId, longLivedToken, tokenExpiresAt)
+    refreshSession(igUserId, longLivedToken, tokenExpiresAt, { forceRefresh })
       .then((data) => {
         persistSession(data, { switchToOverview: showOverlay && !session })
         setError('')
       })
       .catch((err) => {
         if (err.status === 401 || err.status === 404) {
-          clearStoredSession()
+          clearStoredSession(igUserId)
           setSession(null)
           resetWorkspaceState()
           setLoadFailed(false)
@@ -171,10 +180,26 @@ export default function App() {
     const savedExp = localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || ''
     if ((savedId || savedToken) && !refreshAttemptedRef.current) {
       refreshAttemptedRef.current = true
-      runSilentRefresh(savedId, savedToken, savedExp, {
-        isAutoLoad: true,
-        showOverlay: true,
-      })
+      const cached = readCachedSession(savedId)
+      if (cached) {
+        // Render cached account data immediately (<50ms) and refresh asynchronously in the background if stale.
+        setSession(cached)
+        setActiveView('overview')
+        const ageMs = Date.now() - Number(cached.cached_at || 0)
+        if (ageMs >= CLIENT_CACHE_TTL_MS) {
+          runSilentRefresh(savedId, savedToken, savedExp, {
+            isAutoLoad: true,
+            showOverlay: false,
+            forceRefresh: false,
+          })
+        }
+      } else {
+        runSilentRefresh(savedId, savedToken, savedExp, {
+          isAutoLoad: true,
+          showOverlay: true,
+          forceRefresh: false,
+        })
+      }
     }
   }, [])
 
@@ -242,9 +267,10 @@ export default function App() {
   }
 
   const handleDisconnect = () => {
+    const activeId = session?.profile?.ig_user_id || localStorage.getItem(STORAGE_USER_ID_KEY) || ''
     hasExchangedCode.current = false
     refreshAttemptedRef.current = false
-    clearStoredSession()
+    clearStoredSession(activeId)
     setSession(null)
     resetWorkspaceState()
     setActiveView('overview')
@@ -258,14 +284,18 @@ export default function App() {
       const savedId = localStorage.getItem(STORAGE_USER_ID_KEY) || ''
       const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY) || ''
       const savedExp = localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || ''
-      runSilentRefresh(savedId, savedToken, savedExp, { isAutoLoad: false, showOverlay: true })
+      runSilentRefresh(savedId, savedToken, savedExp, {
+        isAutoLoad: false,
+        showOverlay: true,
+        forceRefresh: true,
+      })
       return
     }
     runSilentRefresh(
       session.profile.ig_user_id,
       localStorage.getItem(STORAGE_TOKEN_KEY) || '',
       localStorage.getItem(STORAGE_TOKEN_EXP_KEY) || '',
-      { isAutoLoad: false, showOverlay: false }
+      { isAutoLoad: false, showOverlay: false, forceRefresh: true }
     )
   }
 

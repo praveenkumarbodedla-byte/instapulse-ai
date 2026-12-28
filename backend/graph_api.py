@@ -2,12 +2,28 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Tuple
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import pandas as pd
 import requests
+from requests.adapters import HTTPAdapter
+
+_THREAD_SESSION: requests.Session | None = None
+
+
+def _get_http_session() -> requests.Session:
+    """Shared keep-alive HTTP session with pooled connections for Graph API calls."""
+    global _THREAD_SESSION
+    if _THREAD_SESSION is None:
+        sess = requests.Session()
+        adapter = HTTPAdapter(pool_connections=12, pool_maxsize=12)
+        sess.mount("https://", adapter)
+        sess.mount("http://", adapter)
+        _THREAD_SESSION = sess
+    return _THREAD_SESSION
 
 GRAPH_API_VERSION = "v21.0"
 GRAPH_BASE_URL = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
@@ -275,7 +291,7 @@ def _fetch_post_insights(
         tok_label = "user_token" if token_idx == 0 else "page_token"
         for metric_list in metric_attempts:
             try:
-                ins_resp = requests.get(
+                ins_resp = _get_http_session().get(
                     f"{GRAPH_BASE_URL}/{post_id}/insights",
                     params={"metric": metric_list, "access_token": tok},
                     timeout=timeout,
@@ -292,7 +308,7 @@ def _fetch_post_insights(
                     # If views wasn't in the successful batch, try fetching views individually (v21/v22 safe).
                     if not metrics["views_available"]:
                         try:
-                            vr = requests.get(
+                            vr = _get_http_session().get(
                                 f"{GRAPH_BASE_URL}/{post_id}/insights",
                                 params={"metric": "views", "access_token": tok},
                                 timeout=timeout,
@@ -310,9 +326,9 @@ def _fetch_post_insights(
                     flush=True,
                 )
                 last_error = err_msg
-                if is_perm:
-                    saw_perm_error = True
-                    # Don't spam more metric combinations on the same unprivileged token; try next token if any.
+                if is_perm or code == 190:
+                    saw_perm_error = is_perm
+                    # Don't spam more metric combinations on an unprivileged or expired token.
                     break
             except requests.RequestException as exc:
                 last_error = f"Network error contacting Instagram Insights ({type(exc).__name__})"
@@ -326,7 +342,7 @@ def _fetch_post_insights(
         if not saw_perm_error and not metrics["available"]:
             for single_metric in ("reach", "views", "saved", "shares"):
                 try:
-                    sr = requests.get(
+                    sr = _get_http_session().get(
                         f"{GRAPH_BASE_URL}/{post_id}/insights",
                         params={"metric": single_metric, "access_token": tok},
                         timeout=timeout,
@@ -361,7 +377,7 @@ def _fetch_audience_active_hours(
 ) -> List[Dict[str, Any]]:
     """Best-effort fetch of audience online hours via `online_followers`."""
     try:
-        resp = requests.get(
+        resp = _get_http_session().get(
             f"{GRAPH_BASE_URL}/{ig_user_id}/insights",
             params={
                 "metric": "online_followers",
@@ -446,7 +462,7 @@ def fetch_live_instagram_data(
     ig_account: Dict[str, Any] | None = None
     linked_page_token = ""
 
-    _log_granted_permissions(access_token)
+    perms_summary = _log_granted_permissions(access_token)
 
     pages_list = pages_response.get("data", []) or []
     for page in pages_list:
@@ -538,25 +554,26 @@ def fetch_live_instagram_data(
     )
     profile_pic = str(ig_account.get("profile_picture_url", "") or "")
 
-    # Pull fresh profile details directly from the IG node.
-    try:
-        prof_resp = requests.get(
-            f"{GRAPH_BASE_URL}/{ig_user_id}",
-            params={"fields": ig_fields, "access_token": access_token},
-            timeout=timeout,
-        )
-        if prof_resp.status_code == 200:
-            prof_data = prof_resp.json()
-            username = str(prof_data.get("username", username))
-            follower_count = int(prof_data.get("followers_count", follower_count) or 0)
-            if "media_count" in prof_data and prof_data.get("media_count") is not None:
-                try:
-                    media_count = int(prof_data["media_count"])
-                except (ValueError, TypeError):
-                    pass
-            profile_pic = str(prof_data.get("profile_picture_url", profile_pic) or "")
-    except requests.RequestException:
-        pass
+    # Pull fresh profile details directly from the IG node only if missing from /me/accounts.
+    if not (ig_account.get("username") and ig_account.get("followers_count") is not None and ig_account.get("media_count") is not None):
+        try:
+            prof_resp = _get_http_session().get(
+                f"{GRAPH_BASE_URL}/{ig_user_id}",
+                params={"fields": ig_fields, "access_token": access_token},
+                timeout=timeout,
+            )
+            if prof_resp.status_code == 200:
+                prof_data = prof_resp.json()
+                username = str(prof_data.get("username", username))
+                follower_count = int(prof_data.get("followers_count", follower_count) or 0)
+                if "media_count" in prof_data and prof_data.get("media_count") is not None:
+                    try:
+                        media_count = int(prof_data["media_count"])
+                    except (ValueError, TypeError):
+                        pass
+                profile_pic = str(prof_data.get("profile_picture_url", profile_pic) or "")
+        except requests.RequestException:
+            pass
 
     profile = {
         "ig_user_id": ig_user_id,
@@ -566,7 +583,8 @@ def fetch_live_instagram_data(
         "profile_pic": profile_pic,
     }
 
-    # Fetch last 50–100 posts with pagination.
+    # Fetch last 50–100 posts with pagination using pooled keep-alive session.
+    http = _get_http_session()
     target_limit = min(max(int(limit), 1), 100)
     media_items: List[Dict[str, Any]] = []
     next_url: str | None = f"{GRAPH_BASE_URL}/{ig_user_id}/media"
@@ -580,7 +598,7 @@ def fetch_live_instagram_data(
     }
 
     while next_url and len(media_items) < target_limit:
-        media_resp = requests.get(next_url, params=next_params, timeout=timeout)
+        media_resp = http.get(next_url, params=next_params, timeout=timeout)
         media_data = media_resp.json()
         if media_resp.status_code != 200:
             if media_items:
@@ -595,49 +613,94 @@ def fetch_live_instagram_data(
         next_url = media_data.get("paging", {}).get("next")
         next_params = None
 
-    rows = []
-    for item in media_items[:target_limit]:
+    items_slice = media_items[:target_limit]
+
+    # Skip hammering every post if /me/permissions already reported instagram_manage_insights declined.
+    perm_declined = "instagram_manage_insights" in (perms_summary.get("declined") or [])
+
+    def _build_row(item: Dict[str, Any], insights: Dict[str, Any]) -> Dict[str, Any]:
         post_id = str(item.get("id", ""))
         likes = int(item.get("like_count", 0) or 0)
         comments = int(item.get("comments_count", 0) or 0)
-
-        insights = _fetch_post_insights(
-            post_id,
-            access_token,
-            page_access_token=linked_page_token,
-        )
-        reach_val = insights["reach"]
-        views_val = insights["views"]
-        saves_val = insights["saved"]
-        shares_val = insights["shares"]
         raw_media_type = str(item.get("media_type", "IMAGE") or "IMAGE")
         product_type = str(item.get("media_product_type", "") or "").upper()
+        return {
+            "post_id": post_id,
+            "ig_user_id": ig_user_id,
+            "caption": str(item.get("caption", "") or ""),
+            "media_type": _normalize_media_type(raw_media_type, product_type),
+            "media_product_type": product_type,
+            "media_url": str(item.get("media_url", "") or ""),
+            "thumbnail_url": str(item.get("thumbnail_url", "") or ""),
+            "permalink": str(item.get("permalink", "") or ""),
+            "insights_available": bool(insights["available"]),
+            "reach_available": bool(insights["reach_available"]),
+            "views_available": bool(insights["views_available"]),
+            "saves_available": bool(insights["saves_available"]),
+            "shares_available": bool(insights["shares_available"]),
+            "insights_error": str(insights.get("error") or ""),
+            "timestamp": item.get("timestamp", ""),
+            "likes": likes,
+            "comments": comments,
+            "saves": insights["saved"],
+            "shares": insights["shares"],
+            "reach": insights["reach"],
+            "views": insights["views"],
+        }
 
-        rows.append(
-            {
-                "post_id": post_id,
-                "ig_user_id": ig_user_id,
-                "caption": str(item.get("caption", "") or ""),
-                "media_type": _normalize_media_type(raw_media_type, product_type),
-                "media_product_type": product_type,
-                "media_url": str(item.get("media_url", "") or ""),
-                "thumbnail_url": str(item.get("thumbnail_url", "") or ""),
-                "permalink": str(item.get("permalink", "") or ""),
-                "insights_available": bool(insights["available"]),
-                "reach_available": bool(insights["reach_available"]),
-                "views_available": bool(insights["views_available"]),
-                "saves_available": bool(insights["saves_available"]),
-                "shares_available": bool(insights["shares_available"]),
-                "insights_error": str(insights.get("error") or ""),
-                "timestamp": item.get("timestamp", ""),
-                "likes": likes,
-                "comments": comments,
-                "saves": saves_val,
-                "shares": shares_val,
-                "reach": reach_val,
-                "views": views_val,
+    empty_perm_insights = {
+        "reach": None,
+        "views": None,
+        "saved": None,
+        "shares": None,
+        "total_interactions": None,
+        "reach_available": False,
+        "views_available": False,
+        "saves_available": False,
+        "shares_available": False,
+        "available": False,
+        "error": "Missing instagram_manage_insights permission",
+        "permission_error": True,
+    }
+
+    rows: List[Dict[str, Any]] = []
+    if perm_declined or not items_slice:
+        rows = [_build_row(item, empty_perm_insights) for item in items_slice]
+        active_hours = _fetch_audience_active_hours(ig_user_id, access_token)
+    else:
+        # Controlled parallel Insights + active_hours fetching (max 6 concurrent workers).
+        workers = min(6, max(2, len(items_slice)))
+        insights_by_idx: Dict[int, Dict[str, Any]] = {}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            active_future = pool.submit(_fetch_audience_active_hours, ig_user_id, access_token)
+            future_map = {
+                pool.submit(
+                    _fetch_post_insights,
+                    str(item.get("id", "")),
+                    access_token,
+                    linked_page_token,
+                ): idx
+                for idx, item in enumerate(items_slice)
             }
-        )
+            for fut in as_completed(future_map):
+                idx = future_map[fut]
+                try:
+                    insights_by_idx[idx] = fut.result()
+                except Exception as exc:
+                    insights_by_idx[idx] = {
+                        **empty_perm_insights,
+                        "error": f"Insights fetch error ({type(exc).__name__})",
+                        "permission_error": False,
+                    }
+            try:
+                active_hours = active_future.result()
+            except Exception:
+                active_hours = []
+
+        rows = [
+            _build_row(item, insights_by_idx.get(idx, empty_perm_insights))
+            for idx, item in enumerate(items_slice)
+        ]
 
     posts_df = pd.DataFrame(rows)
     if not posts_df.empty:
@@ -651,5 +714,4 @@ def fetch_live_instagram_data(
             posts_df["timestamp"], errors="coerce", utc=True
         ).dt.tz_convert(ist_tz)
 
-    active_hours = _fetch_audience_active_hours(ig_user_id, access_token)
     return profile, posts_df, active_hours

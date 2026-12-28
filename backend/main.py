@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,12 +36,18 @@ from ml_engine import (
     compute_account_multiplier,
     compute_account_multiplier_with_source,
     compute_shap_importances,
+    compute_shap_importances_both,
     evaluate_posting_time,
     get_feature_importances,
     load_ml_artifacts,
     predict_post_performance,
     to_ist_series,
+    warm_ml_caches_async,
 )
+
+# Short account-specific server TTL cache (never stores tokens inside cached payloads!).
+_SESSION_PAYLOAD_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
+SESSION_CACHE_TTL_SECONDS = 120.0
 
 DAY_ORDER = [
     "Monday",
@@ -57,6 +64,8 @@ DAY_ORDER = [
 async def lifespan(_app: FastAPI):
     init_db()
     load_ml_artifacts()
+    # Warm SHAP TreeExplainer in the background so Render binds $PORT immediately.
+    warm_ml_caches_async()
     yield
 
 
@@ -87,6 +96,7 @@ class SessionRefreshRequest(BaseModel):
     ig_user_id: Optional[str] = None
     long_lived_token: Optional[str] = None
     token_expires_at: Optional[str] = None
+    force_refresh: bool = False
 
 
 class SimulateAndOptimizeRequest(BaseModel):
@@ -137,21 +147,13 @@ def _build_analytics_payload(
 ) -> Dict[str, Any]:
     df = posts_df.copy()
 
-    shap_actionable_df, shap_method = compute_shap_importances(
+    # Compute BOTH actionable and raw SHAP DataFrames in a single cached pass!
+    shap_actionable_df, shap_raw_df, shap_method = compute_shap_importances_both(
         posts_df=df,
         follower_count=follower_count,
         model=model,
         model_features=model_features,
         top_n=10,
-        actionable_only=True,
-    )
-    shap_raw_df, _ = compute_shap_importances(
-        posts_df=df,
-        follower_count=follower_count,
-        model=model,
-        model_features=model_features,
-        top_n=10,
-        actionable_only=False,
     )
 
     # Also compute XGBoost gain importances for fallback/inspection.
@@ -532,6 +534,7 @@ def _activate_and_build_session(
     save_user_posts(ig_user_id, posts_df)
     persisted_df = load_user_posts(ig_user_id)
     keywords = extract_personal_keywords(persisted_df, tfidf, top_n=8)
+    t_analytics0 = time.perf_counter()
     analytics = _build_analytics_payload(
         persisted_df,
         follower_count,
@@ -540,12 +543,11 @@ def _activate_and_build_session(
         active_hours=active_hours,
         multiplier_source=multiplier_source,
     )
+    t_analytics_ms = int((time.perf_counter() - t_analytics0) * 1000)
 
     bucket_cols = [c for c in model_features if c.startswith("performance_bucket_label_")]
 
-    return {
-        "long_lived_token": long_lived_token,
-        "token_expires_at": token_expires_at,
+    public_payload = {
         "profile": {
             "ig_user_id": ig_user_id,
             "username": username,
@@ -567,6 +569,15 @@ def _activate_and_build_session(
             "has_bucket_features": bool(bucket_cols),
             "env_gemini_configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
         },
+    }
+    _SESSION_PAYLOAD_CACHE[ig_user_id] = (time.monotonic(), public_payload)
+    print(f"DEBUG analytics_timing ig_user={ig_user_id} analytics_ms={t_analytics_ms}", flush=True)
+
+    return {
+        "long_lived_token": long_lived_token,
+        "token_expires_at": token_expires_at,
+        "served_from_cache": False,
+        **public_payload,
     }
 
 
@@ -693,6 +704,20 @@ def session_refresh(payload: SessionRefreshRequest) -> Dict[str, Any]:
             detail="No saved Instagram session token found. Please connect with Instagram again.",
         )
 
+    # Fast path: serve account-specific cached payload when not forcing a live refresh.
+    if not payload.force_refresh and payload.ig_user_id:
+        cached_entry = _SESSION_PAYLOAD_CACHE.get(str(payload.ig_user_id))
+        if cached_entry is not None:
+            cached_ts, cached_payload = cached_entry
+            if (time.monotonic() - cached_ts) < SESSION_CACHE_TTL_SECONDS:
+                return {
+                    "long_lived_token": token,
+                    "token_expires_at": token_expires_at,
+                    "served_from_cache": True,
+                    **cached_payload,
+                }
+
+    t_fetch0 = time.perf_counter()
     try:
         profile, posts_df, active_hours = fetch_live_instagram_data(access_token=token, limit=100)
     except Exception as exc:
@@ -700,6 +725,8 @@ def session_refresh(payload: SessionRefreshRequest) -> Dict[str, Any]:
             status_code=401,
             detail=f"Background Instagram refresh failed: {exc}",
         ) from exc
+    t_fetch_ms = int((time.perf_counter() - t_fetch0) * 1000)
+    print(f"DEBUG graph_sync_timing ig_user={profile.get('ig_user_id')} fetch_ms={t_fetch_ms}", flush=True)
 
     return _activate_and_build_session(
         profile=profile,

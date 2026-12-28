@@ -222,12 +222,23 @@ export default function AnalyticsView({
 
   return (
     <div className="space-y-5 animate-rise">
-      {/* Header Row with Refresh Insights Action */}
+      {/* Header Row with Last Updated Timestamp + Refresh Insights Action */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-[#9CA3AF]">
           {recentPosts.length > 0
-            ? `Showing ${kpis?.posts_analyzed ?? recentPosts.length} synced post(s) · Reach & Views tracked separately`
+            ? `Showing ${kpis?.posts_analyzed ?? recentPosts.length} synced post(s) · Reach & Views separate`
             : 'Connect and publish to track real Instagram Insights'}
+          {profile?.last_synced && (
+            <span className="ml-2 text-[#6B7280] font-tabular">
+              · Updated{' '}
+              {new Date(profile.last_synced).toLocaleTimeString('en-IN', {
+                hour: 'numeric',
+                minute: '2-digit',
+                timeZone: 'Asia/Kolkata',
+              })}{' '}
+              IST
+            </span>
+          )}
         </div>
         {onManualRefresh && (
           <button

@@ -104,6 +104,17 @@ export default function OverviewHeader({
                   : ''}
                 {Number(profile?.follower_count || 0).toLocaleString()} followers
               </div>
+              {profile?.last_synced && (
+                <div className="text-[10px] text-[#9CA3AF] mt-1 tabular-nums">
+                  Updated{' '}
+                  {new Date(profile.last_synced).toLocaleTimeString('en-IN', {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                    timeZone: 'Asia/Kolkata',
+                  })}{' '}
+                  IST
+                </div>
+              )}
             </div>
 
             {onManualRefresh && (
